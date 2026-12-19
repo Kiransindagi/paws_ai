@@ -1,0 +1,464 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+import json
+import math
+from typing import Mapping
+
+from paws_ai.intelligence.models import (
+    ActivityCategory,
+    ActivityClassification,
+    ClassifiedObservation,
+    ClassificationSource,
+)
+from paws_ai.monitoring.models import ActivityObservation
+
+MAX_OCR_CHARS = 4_000
+_MODEL_EVIDENCE_FIELDS = frozenset(
+    {"application", "window_title", "ocr_text"}
+)
+_CONTENT_EVIDENCE_FIELDS = frozenset({"window_title", "ocr_text"})
+
+
+@dataclass(frozen=True)
+class ActivityRule:
+    category: ActivityCategory
+    context_terms: tuple[str, ...]
+    application_terms: tuple[str, ...] = ()
+    confidence: float = 0.82
+    minimum_context_matches: int = 1
+    require_application_match: bool = False
+
+    def __post_init__(self) -> None:
+        if (
+            not self.context_terms
+            or not 1 <= self.minimum_context_matches <= len(self.context_terms)
+        ):
+            raise ValueError("Activity rules require contextual evidence.")
+        if not math.isfinite(self.confidence) or not 0.0 <= self.confidence <= 1.0:
+            raise ValueError("Rule confidence must be between zero and one.")
+
+
+@dataclass(frozen=True)
+class ActivityRuleConfig:
+    rules: tuple[ActivityRule, ...] = (
+        ActivityRule(
+            ActivityCategory.DATA_SCIENCE,
+            (
+                "pandas",
+                "numpy",
+                "dataframe",
+                "dataset",
+                "regression model",
+                "model training",
+                "scatter plot",
+            ),
+            ("jupyter", "rstudio", "spyder", "notebook"),
+            0.84,
+        ),
+        ActivityRule(
+            ActivityCategory.CODING,
+            (
+                ".py",
+                ".ts",
+                ".tsx",
+                ".js",
+                ".java",
+                ".go",
+                "def ",
+                "class ",
+                "import ",
+                "git status",
+                "npm test",
+                "function ",
+                "console.log",
+            ),
+            (
+                "code.exe",
+                "visual studio code",
+                "pycharm",
+                "intellij",
+                "devenv",
+                "terminal",
+                "vim",
+            ),
+            0.84,
+        ),
+        ActivityRule(
+            ActivityCategory.JOB_SEARCH,
+            (
+                "job opening",
+                "job search",
+                "linkedin jobs",
+                "indeed jobs",
+                "greenhouse",
+                "career opportunities",
+                "resume builder",
+                "application status",
+                "interview scheduled",
+                "apply for",
+            ),
+            confidence=0.84,
+        ),
+        ActivityRule(
+            ActivityCategory.LEARNING,
+            (
+                "tutorial",
+                "lesson",
+                "course",
+                "lecture",
+                "training module",
+                "learn how to",
+                "educational video",
+                "documentation",
+            ),
+            confidence=0.8,
+        ),
+        ActivityRule(
+            ActivityCategory.RESEARCH,
+            (
+                "arxiv",
+                "doi:",
+                "abstract",
+                "preprint",
+                "journal article",
+                "conference paper",
+                "bibliography",
+                "citation",
+                "research paper",
+                "machine learning",
+                "neural network",
+                "algorithm",
+                "methodology",
+            ),
+            confidence=0.82,
+            minimum_context_matches=2,
+        ),
+        ActivityRule(
+            ActivityCategory.COMMUNICATION,
+            (
+                "chat",
+                "messages",
+                "inbox",
+                "direct message",
+                "meeting",
+                "channel",
+                "email",
+            ),
+            ("slack", "teams", "outlook", "discord", "mail"),
+            0.8,
+            require_application_match=True,
+        ),
+        ActivityRule(
+            ActivityCategory.ENTERTAINMENT,
+            (
+                "movie",
+                "episode",
+                "gameplay",
+                "music video",
+                "comedy special",
+                "twitch stream",
+                "live stream",
+                "soundtrack",
+            ),
+            ("netflix", "twitch", "spotify", "youtube"),
+            0.8,
+        ),
+        ActivityRule(
+            ActivityCategory.ADMINISTRATION,
+            (
+                "calendar event",
+                "invoice",
+                "expense report",
+                "settings page",
+                "file explorer",
+                "folder properties",
+                "spreadsheet",
+            ),
+            confidence=0.76,
+        ),
+        ActivityRule(
+            ActivityCategory.OTHER,
+            (
+                "software update",
+                "system update",
+                "printer setup",
+                "device manager",
+                "file transfer",
+            ),
+            confidence=0.74,
+        ),
+    )
+
+
+class InvalidClassification(ValueError):
+    """Raised when a model result is malformed or unsupported by its evidence."""
+
+
+class ActivityClassifier:
+    """Rule-first classifier that accepts only evidence-grounded model output."""
+
+    def __init__(self, rules: ActivityRuleConfig | None = None) -> None:
+        self._rules = rules or ActivityRuleConfig()
+
+    def classify_rules(
+        self,
+        observation: ActivityObservation,
+        previous: ClassifiedObservation | None = None,
+        *,
+        use_ocr: bool = True,
+    ) -> ActivityClassification:
+        if observation.is_idle:
+            return ActivityClassification(
+                ActivityCategory.UNKNOWN,
+                1.0,
+                "The observation is marked idle.",
+            )
+
+        context_fields = [observation.window_title[:500]]
+        if use_ocr and not observation.ocr_suppressed_sensitive and observation.ocr_text:
+            context_fields.append(observation.ocr_text[:MAX_OCR_CHARS])
+        context = "\n".join(context_fields).casefold()
+        application = observation.application[:200].casefold()
+        matches: list[tuple[ActivityRule, tuple[str, ...], bool]] = []
+
+        for rule in self._rules.rules:
+            matched_terms = tuple(
+                term
+                for term in rule.context_terms
+                if term.casefold() in context
+            )
+            if (
+                len(matched_terms) < rule.minimum_context_matches
+                or (
+                    rule.require_application_match
+                    and not any(
+                        term.casefold() in application
+                        for term in rule.application_terms
+                    )
+                )
+            ):
+                continue
+            application_match = any(
+                term.casefold() in application
+                for term in rule.application_terms
+            )
+            evidence = self._matching_evidence(
+                rule.context_terms,
+                context_fields,
+            )
+            if application_match:
+                evidence = (*evidence, observation.application)
+            matches.append((rule, evidence, application_match))
+
+        if matches:
+            rule, evidence, application_match = max(
+                matches,
+                key=lambda match: (
+                    match[0].confidence + (0.04 if match[2] else 0.0),
+                    len(match[1]),
+                ),
+            )
+            confidence = min(
+                0.95,
+                rule.confidence + (0.04 if application_match else 0.0),
+            )
+            return ActivityClassification(
+                rule.category,
+                confidence,
+                "Classification matched configured activity context.",
+                tuple(dict.fromkeys(item for item in evidence if item)),
+            )
+
+        if self._same_recent_context(observation, previous):
+            prior = previous.classification
+            if prior.category is not ActivityCategory.UNKNOWN:
+                evidence = tuple(
+                    item
+                    for item in (
+                        observation.application,
+                        observation.window_title,
+                    )
+                    if item
+                )
+                return ActivityClassification(
+                    prior.category,
+                    min(0.74, prior.confidence * 0.9),
+                    "The recent observation has the same foreground context.",
+                    evidence,
+                    ClassificationSource.CONTEXT,
+                )
+
+        return ActivityClassification(
+            ActivityCategory.UNKNOWN,
+            0.0,
+            "Available context does not support a specific activity category.",
+        )
+
+    @staticmethod
+    def model_input(
+        observation: ActivityObservation,
+        previous: ClassifiedObservation | None = None,
+        *,
+        use_ocr: bool = True,
+    ) -> dict[str, object]:
+        return {
+            "application": observation.application[:200],
+            "window_title": observation.window_title[:500],
+            "ocr_text": (
+                observation.ocr_text[:MAX_OCR_CHARS]
+                if use_ocr
+                and not observation.ocr_suppressed_sensitive
+                and observation.ocr_text
+                else ""
+            ),
+            "timestamp": observation.observed_at.isoformat(),
+            "previous_activity": (
+                previous.classification.category.value
+                if previous is not None
+                else ""
+            ),
+        }
+
+    @staticmethod
+    def prompt_for_model(structured_input: Mapping[str, object]) -> str:
+        observation = {
+            field: structured_input.get(field, "")
+            for field in ("application", "window_title", "ocr_text")
+        }
+        categories = ", ".join(category.value for category in ActivityCategory)
+        return (
+            "Classify the desktop activity using only this observation JSON. "
+            "Return only one JSON object with exactly these keys: activity, "
+            "confidence, evidence_fields. activity must be one of "
+            f"{categories}; confidence must be a number from 0 to 1; "
+            "evidence_fields must list one to three supplied field names whose "
+            "values support the classification. Allowed names are application, "
+            "window_title, and ocr_text. Do not quote or invent evidence. "
+            "A specific activity requires window_title or ocr_text evidence; "
+            "application alone is never sufficient. If the fields are empty or "
+            "unclear, return activity unknown and an empty evidence_fields list.\n"
+            "Observation:\n"
+            + json.dumps(observation, ensure_ascii=True, separators=(",", ":"))
+        )
+
+    @staticmethod
+    def from_model_response(
+        response: Mapping[str, object],
+        observation: ActivityObservation,
+        *,
+        confidence_threshold: float,
+        use_ocr: bool = True,
+    ) -> ActivityClassification:
+        expected_keys = {"activity", "confidence", "evidence_fields"}
+        if set(response) != expected_keys:
+            raise InvalidClassification(
+                "Model response must contain only activity, confidence, and evidence_fields."
+            )
+
+        raw_category = response.get("activity")
+        if not isinstance(raw_category, str):
+            raise InvalidClassification("Model activity must be a string.")
+        try:
+            category = ActivityCategory(raw_category.casefold())
+        except ValueError as error:
+            raise InvalidClassification("Model returned an unsupported activity.") from error
+
+        raw_confidence = response.get("confidence")
+        if (
+            isinstance(raw_confidence, bool)
+            or not isinstance(raw_confidence, (int, float))
+        ):
+            raise InvalidClassification("Model confidence must be a finite value from 0 to 1.")
+        try:
+            confidence = float(raw_confidence)
+        except (OverflowError, TypeError, ValueError) as error:
+            raise InvalidClassification(
+                "Model confidence must be a finite value from 0 to 1."
+            ) from error
+        if not math.isfinite(confidence) or not 0.0 <= confidence <= 1.0:
+            raise InvalidClassification("Model confidence must be a finite value from 0 to 1.")
+
+        raw_evidence = response.get("evidence_fields")
+        if (
+            not isinstance(raw_evidence, list)
+            or len(raw_evidence) > 3
+            or any(not isinstance(item, str) for item in raw_evidence)
+            or len(set(raw_evidence)) != len(raw_evidence)
+        ):
+            raise InvalidClassification(
+                "Model evidence_fields must contain up to three unique field names."
+            )
+
+        available_fields = {
+            "application": observation.application[:200],
+            "window_title": observation.window_title[:500],
+            "ocr_text": (
+                observation.ocr_text[:MAX_OCR_CHARS]
+                if use_ocr
+                and not observation.ocr_suppressed_sensitive
+                and observation.ocr_text
+                else ""
+            ),
+        }
+        evidence_fields = tuple(raw_evidence)
+        for field in evidence_fields:
+            if field not in _MODEL_EVIDENCE_FIELDS:
+                raise InvalidClassification(
+                    "Model evidence_fields must reference supplied observation fields."
+                )
+            if not available_fields[field].strip():
+                raise InvalidClassification(
+                    "Model evidence_fields references a missing or empty field."
+                )
+
+        if category is not ActivityCategory.UNKNOWN and not any(
+            field in _CONTENT_EVIDENCE_FIELDS for field in evidence_fields
+        ):
+            raise InvalidClassification(
+                "A specific activity requires window_title or ocr_text evidence."
+            )
+
+        if confidence < confidence_threshold:
+            category = ActivityCategory.UNKNOWN
+        reason = (
+            "The local model reported insufficient evidence."
+            if category is ActivityCategory.UNKNOWN
+            else "The local model classified using supplied observation fields."
+        )
+        return ActivityClassification(
+            category,
+            confidence,
+            reason,
+            evidence_fields,
+            ClassificationSource.LOCAL_MODEL,
+        )
+
+    @staticmethod
+    def _matching_evidence(
+        terms: tuple[str, ...],
+        text_fields: list[str],
+    ) -> tuple[str, ...]:
+        evidence: list[str] = []
+        for term in terms:
+            for field in text_fields:
+                start = field.casefold().find(term.casefold())
+                if start >= 0:
+                    evidence.append(field[start : start + len(term)])
+                    break
+        return tuple(evidence)
+
+    @staticmethod
+    def _same_recent_context(
+        observation: ActivityObservation,
+        previous: ClassifiedObservation | None,
+    ) -> bool:
+        if previous is None:
+            return False
+        prior = previous.observation
+        elapsed = (observation.observed_at - prior.observed_at).total_seconds()
+        return (
+            0 <= elapsed <= 120
+            and observation.application.casefold() == prior.application.casefold()
+            and observation.window_title.casefold() == prior.window_title.casefold()
+        )

@@ -1,0 +1,311 @@
+"""Local AI daily summaries built from aggregate activity data only.
+
+The model never receives window titles, OCR text, or per-observation records.
+It sees category totals and counts. If the local runtime is unavailable or
+returns an invalid response, the caller keeps the deterministic local aggregate
+with empty recommendation lists instead of inventing content.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Mapping, Sequence
+from datetime import date, datetime
+
+from paws_ai.analytics.engine import (
+    AnalyticsEngine,
+    compute_daily_analytics,
+    format_duration,
+)
+from paws_ai.intelligence.provider import LocalAIError
+from paws_ai.intelligence.settings import LocalAISettings
+from paws_ai.monitoring.database import ActivityStore, DailySummary, build_daily_summary
+from paws_ai.monitoring.models import ActivityObservation
+
+RECOMMENDATION_KEYS = (
+    "achievements",
+    "potential_distractions",
+    "productivity_patterns",
+    "improvement_suggestions",
+    "priorities_for_tomorrow",
+)
+_MAX_ITEMS = 3  # User requested 3 actionable recommendations
+_MAX_ITEM_CHARS = 240
+
+
+class SummaryPrompt:
+    """Builds a privacy-bounded prompt from aggregate durations only."""
+
+    @staticmethod
+    def build(
+        summary_date: date,
+        active_seconds: float,
+        idle_seconds: float,
+        category_durations_seconds: Mapping[str, float],
+        analytics_engine: AnalyticsEngine | None = None,
+    ) -> tuple[str, str]:
+        # Build base aggregate
+        aggregate = {
+            "date": summary_date.isoformat(),
+            "active_seconds": round(active_seconds, 1),
+            "idle_seconds": round(idle_seconds, 1),
+            "category_seconds": {
+                str(name): round(float(seconds), 1)
+                for name, seconds in sorted(category_durations_seconds.items())
+            },
+        }
+
+        # Enhance with analytics if available
+        if analytics_engine is not None:
+            analytics = analytics_engine.get_analytics_for_date(summary_date)
+            if analytics is not None:
+                aggregate["analytics"] = {
+                    "productive_seconds": round(analytics.productive_seconds, 1),
+                    "unproductive_seconds": round(analytics.unproductive_seconds, 1),
+                    "neutral_seconds": round(analytics.neutral_seconds, 1),
+                    "work_sessions": [
+                        {
+                            "category": ws.category,
+                            "duration_seconds": round(ws.duration_seconds, 1),
+                            "observation_count": ws.observation_count,
+                        }
+                        for ws in analytics.work_sessions
+                    ],
+                    "context_switch_count": len(analytics.context_switches),
+                    "idle_periods": [
+                        {
+                            "duration_seconds": round(ip.duration_seconds, 1),
+                            "started_at": ip.started_at.isoformat(),
+                            "ended_at": ip.ended_at.isoformat(),
+                        }
+                        for ip in analytics.idle_periods
+                    ],
+                    "productivity_trend": round(analytics.productivity_trend, 2),
+                    "distraction_score": round(analytics.distraction_score, 2),
+                }
+
+        system = (
+            "You write a concise, supportive daily productivity summary from "
+            "aggregate category durations and analytics. Return only one JSON object with "
+            "exactly these keys: " + ", ".join(RECOMMENDATION_KEYS) + ". Each "
+            "value is a list of at most three short plain-text strings. Do not "
+            "invent applications, websites, or content that is not present in "
+            "the category names or analytics. Do not mention exact durations as facts beyond "
+            "the supplied numbers. Be specific and actionable."
+        )
+        user = "Aggregate data:\n" + json.dumps(
+            aggregate, ensure_ascii=True, separators=(",", ":")
+        )
+        return system, user
+
+
+def validate_recommendations(response: Mapping[str, object]) -> dict[str, list[str]]:
+    """Return a clean recommendation payload or raise LocalAIError."""
+    if set(response) != set(RECOMMENDATION_KEYS):
+        raise LocalAIError("Summary response had unexpected keys.")
+    cleaned: dict[str, list[str]] = {}
+    for key in RECOMMENDATION_KEYS:
+        value = response[key]
+        if not isinstance(value, list):
+            raise LocalAIError(f"Summary field {key} must be a list.")
+        items: list[str] = []
+        for item in value[:_MAX_ITEMS]:
+            if not isinstance(item, str):
+                raise LocalAIError(f"Summary field {key} must contain strings.")
+            text = " ".join(item.split())[:_MAX_ITEM_CHARS]
+            if text:
+                items.append(text)
+        cleaned[key] = items
+    return cleaned
+
+
+def build_summary_with_optional_ai(
+    provider,
+    get_preferences: Callable[[], LocalAISettings],
+    analytics_engine: AnalyticsEngine | None = None,
+):
+    """Return a RetentionManager-compatible summary generator.
+
+    ``get_preferences`` is read on every summary so changes made in the
+    settings dialog apply to the next maintenance run. The generator always
+    produces the local aggregate. When local AI is enabled and the runtime
+    answers with a valid response, recommendations are added; any failure keeps
+    empty recommendation lists and records the reason in the payload under
+    ``ai_summary_status``.
+    """
+
+    def generate(
+        summary_date: date,
+        observations: Sequence[ActivityObservation],
+        generated_at: datetime,
+    ) -> DailySummary:
+        base = build_daily_summary(summary_date, observations, generated_at)
+        preferences = get_preferences()
+        model_name = preferences.model_name
+        enabled = preferences.local_ai_enabled and preferences.activity_insights_enabled
+        if not enabled or provider is None:
+            payload = dict(base.payload, ai_summary_status="disabled")
+            return _with_payload(base, payload)
+        system, user = SummaryPrompt.build(
+            summary_date,
+            base.total_active_usage_seconds,
+            base.total_idle_seconds,
+            base.category_durations_seconds,
+            analytics_engine,
+        )
+        try:
+            response = provider.chat_json(
+                model_name,
+                system,
+                user,
+            )
+            recommendations = validate_recommendations(response.result)
+        except LocalAIError:
+            # Propagate so RetentionManager marks the day failed and keeps its
+            # observations. Silently committing an aggregate here would let
+            # detail be deleted without the requested AI summary.
+            raise
+        payload = dict(base.payload, **recommendations, ai_summary_status="generated")
+        payload["ai_summary_model"] = model_name
+        return _with_payload(base, payload)
+
+    return generate
+
+
+def _with_payload(base: DailySummary, payload: dict[str, object]) -> DailySummary:
+    from dataclasses import replace
+
+    return replace(base, payload=payload)
+
+
+# --- Local deterministic fallback summary (no AI required) ---
+
+def build_local_summary(
+    summary_date: date,
+    observations: Sequence[ActivityObservation],
+    generated_at: datetime,
+    analytics_engine: AnalyticsEngine | None = None,
+) -> DailySummary:
+    """Build a deterministic local summary with heuristic recommendations."""
+    base = build_daily_summary(summary_date, observations, generated_at)
+
+    recommendations = {
+        "achievements": [],
+        "potential_distractions": [],
+        "productivity_patterns": [],
+        "improvement_suggestions": [],
+        "priorities_for_tomorrow": [],
+    }
+
+    if analytics_engine is not None:
+        analytics = analytics_engine.get_analytics_for_date(summary_date)
+        if analytics is not None:
+            _generate_local_recommendations(analytics, recommendations)
+
+    payload = dict(base.payload, **recommendations, ai_summary_status="local")
+    return _with_payload(base, payload)
+
+
+def _generate_local_recommendations(
+    analytics,
+    recommendations: dict[str, list[str]],
+) -> None:
+    """Generate heuristic recommendations from analytics."""
+    # Achievements
+    if analytics.work_sessions:
+        longest = max(analytics.work_sessions, key=lambda ws: ws.duration_seconds)
+        hours = int(longest.duration_seconds // 3600)
+        minutes = int((longest.duration_seconds % 3600) // 60)
+        if hours > 0:
+            recommendations["achievements"].append(
+                f"Completed a {hours}h {minutes}m focused session on {longest.category}"
+            )
+        else:
+            recommendations["achievements"].append(
+                f"Maintained focus on {longest.category} for {minutes} minutes"
+            )
+
+    if analytics.productive_seconds > 3600:  # > 1 hour
+        recommendations["achievements"].append(
+            f"Accumulated {format_duration(analytics.productive_seconds)} of productive work"
+        )
+
+    # Potential distractions
+    if analytics.unproductive_seconds > analytics.productive_seconds:
+        recommendations["potential_distractions"].append(
+            "Unproductive time exceeded productive time — consider scheduling focus blocks"
+        )
+    elif analytics.unproductive_seconds > 1800:  # > 30 min
+        recommendations["potential_distractions"].append(
+            f"Spent {format_duration(analytics.unproductive_seconds)} on entertainment/browsing"
+        )
+
+    if analytics.context_switches and len(analytics.context_switches) > 20:
+        recommendations["potential_distractions"].append(
+            f"High context switching detected ({len(analytics.context_switches)} switches)"
+        )
+
+    # Productivity patterns
+    if analytics.peak_productive_hour is not None:
+        recommendations["productivity_patterns"].append(
+            f"Peak productivity around {analytics.peak_productive_hour}:00 — schedule deep work then"
+        )
+
+    if analytics.work_sessions:
+        categories = set(ws.category for ws in analytics.work_sessions)
+        if len(categories) == 1:
+            recommendations["productivity_patterns"].append(
+                f"Single-category focus day: {list(categories)[0]}"
+            )
+        else:
+            recommendations["productivity_patterns"].append(
+                f"Worked across {len(categories)} categories: {', '.join(sorted(categories))}"
+            )
+
+    if analytics.idle_periods:
+        total_idle = sum(ip.duration_seconds for ip in analytics.idle_periods)
+        if total_idle > 3600:
+            recommendations["productivity_patterns"].append(
+                f"Extended breaks totaling {format_duration(total_idle)} — consider shorter, more frequent breaks"
+            )
+
+    # Improvement suggestions
+    if analytics.distraction_score > 0.5:
+        recommendations["improvement_suggestions"].append(
+            "High distraction score — try website blockers or dedicated focus environment"
+        )
+
+    if analytics.context_switches and len(analytics.context_switches) > 15:
+        recommendations["improvement_suggestions"].append(
+            "Frequent app switching — batch similar tasks to reduce context switching"
+        )
+
+    if not analytics.work_sessions:
+        recommendations["improvement_suggestions"].append(
+            "No sustained focus sessions detected — try the Pomodoro technique (25min focus / 5min break)"
+        )
+
+    if analytics.productivity_trend < -0.2:
+        recommendations["improvement_suggestions"].append(
+            "Productivity declining vs recent days — review workload and recovery"
+        )
+
+    # Priorities for tomorrow
+    if analytics.most_productive_category:
+        recommendations["priorities_for_tomorrow"].append(
+            f"Continue momentum in {analytics.most_productive_category}"
+        )
+
+    if analytics.unproductive_seconds > 1800:
+        recommendations["priorities_for_tomorrow"].append(
+            "Limit entertainment/browsing to scheduled breaks"
+        )
+
+    if len(analytics.context_switches) > 10:
+        recommendations["priorities_for_tomorrow"].append(
+            "Plan task batches to minimize app switching"
+        )
+
+    # Ensure each has at most 3 items
+    for key in recommendations:
+        recommendations[key] = recommendations[key][:3]

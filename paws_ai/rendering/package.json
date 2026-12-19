@@ -1,0 +1,13 @@
+{
+  "name": "paws-ai-three-renderer",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild web/scene.js --bundle --format=iife --target=chrome120 --outfile=web/scene.bundle.js",
+    "test": "node --test test/animation_controller.test.js test/camera_framing.test.js"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "three": "0.187.0"
+  }
+}

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PAWS AI 3D Pet</title>
+    <style>
+      html,
+      body,
+      #viewport {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        background: transparent;
+      }
+
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        outline: none;
+        touch-action: none;
+      }
+
+      #status {
+        position: absolute;
+        inset: auto 0 6px;
+        color: #fff;
+        font: 12px sans-serif;
+        text-align: center;
+        text-shadow: 0 1px 3px #000;
+        pointer-events: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="viewport"></div>
+    <div id="status">Loading 3D companion...</div>
+    <script src="/scene.bundle.js"></script>
+  </body>
+</html>

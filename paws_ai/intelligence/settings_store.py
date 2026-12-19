@@ -1,0 +1,119 @@
+import logging
+
+from PySide6.QtCore import QSettings
+
+from paws_ai.intelligence.settings import LocalAISettings
+
+logger = logging.getLogger(__name__)
+
+
+class LocalAISettingsStore:
+    """Persist local intelligence preferences with the application's Qt settings."""
+
+    _KEYS = {
+        "local_ai_enabled": "intelligence/localAIEnabled",
+        "model_name": "intelligence/modelName",
+        "inference_interval_seconds": "intelligence/inferenceIntervalSeconds",
+        "confidence_threshold": "intelligence/confidenceThreshold",
+        "ocr_classification_enabled": "intelligence/ocrClassificationEnabled",
+        "activity_insights_enabled": "intelligence/activityInsightsEnabled",
+    }
+
+    def __init__(self, settings: QSettings | None = None) -> None:
+        self._settings = settings or QSettings("PAWS AI", "PAWS AI")
+
+    def load(self) -> LocalAISettings:
+        defaults = LocalAISettings()
+        model_name = self._settings.value(
+            self._KEYS["model_name"],
+            defaults.model_name,
+        )
+        if not isinstance(model_name, str) or not model_name.strip():
+            logger.warning("Ignoring invalid stored local model name.")
+            model_name = defaults.model_name
+        threshold = self._settings.value(
+            self._KEYS["confidence_threshold"],
+            defaults.confidence_threshold,
+        )
+        try:
+            confidence_threshold = float(threshold)
+        except (TypeError, ValueError):
+            logger.warning("Ignoring invalid stored confidence threshold.")
+            confidence_threshold = defaults.confidence_threshold
+        if not 0.5 <= confidence_threshold <= 0.95:
+            logger.warning("Ignoring out-of-range stored confidence threshold.")
+            confidence_threshold = defaults.confidence_threshold
+
+        return LocalAISettings(
+            local_ai_enabled=self._read_bool(
+                "local_ai_enabled",
+                defaults.local_ai_enabled,
+            ),
+            model_name=model_name.strip(),
+            inference_interval_seconds=self._read_int(
+                "inference_interval_seconds",
+                defaults.inference_interval_seconds,
+                15,
+                600,
+            ),
+            confidence_threshold=confidence_threshold,
+            ocr_classification_enabled=self._read_bool(
+                "ocr_classification_enabled",
+                defaults.ocr_classification_enabled,
+            ),
+            activity_insights_enabled=self._read_bool(
+                "activity_insights_enabled",
+                defaults.activity_insights_enabled,
+            ),
+        )
+
+    def save(self, preferences: LocalAISettings) -> None:
+        values = {
+            "local_ai_enabled": preferences.local_ai_enabled,
+            "model_name": preferences.model_name,
+            "inference_interval_seconds": preferences.inference_interval_seconds,
+            "confidence_threshold": preferences.confidence_threshold,
+            "ocr_classification_enabled": preferences.ocr_classification_enabled,
+            "activity_insights_enabled": preferences.activity_insights_enabled,
+        }
+        for name, value in values.items():
+            self._settings.setValue(self._KEYS[name], value)
+        self._settings.sync()
+        if self._settings.status() != QSettings.Status.NoError:
+            raise OSError(
+                f"Could not persist local intelligence settings: "
+                f"{self._settings.status()}"
+            )
+
+    def _read_bool(self, name: str, default: bool) -> bool:
+        value = self._settings.value(self._KEYS[name], default)
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, int) and value in (0, 1):
+            return bool(value)
+        if isinstance(value, str):
+            normalized = value.strip().casefold()
+            if normalized in {"true", "1", "yes", "on"}:
+                return True
+            if normalized in {"false", "0", "no", "off"}:
+                return False
+        logger.warning("Ignoring invalid stored setting %s.", name)
+        return default
+
+    def _read_int(
+        self,
+        name: str,
+        default: int,
+        minimum: int,
+        maximum: int,
+    ) -> int:
+        value = self._settings.value(self._KEYS[name], default)
+        try:
+            parsed = int(value)
+        except (TypeError, ValueError):
+            logger.warning("Ignoring invalid stored setting %s.", name)
+            return default
+        if not minimum <= parsed <= maximum:
+            logger.warning("Ignoring out-of-range stored setting %s.", name)
+            return default
+        return parsed

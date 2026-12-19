@@ -1,0 +1,8 @@
+-r requirements.txt
+mss>=10,<11
+opencv-contrib-python==4.10.0.84
+numpy==1.26.4
+pandas>=2,<3
+paddlepaddle>=3.0,<4
+paddleocr>=3.0,<4
+pywin32>=306,<313; sys_platform == "win32"
