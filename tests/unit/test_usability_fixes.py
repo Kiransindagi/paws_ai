@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -13,6 +15,10 @@ from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from paws_ai.core.windows_console import (
+    apply_hidden_console_kwargs,
+    suppress_windows_console_popups,
+)
 from paws_ai.dashboard.data import DashboardData
 from paws_ai.dashboard.goals import DailyGoalStore
 from paws_ai.dashboard.window import DashboardWindow
@@ -314,6 +320,33 @@ class UsabilityFixTests(unittest.TestCase):
             self.assertEqual(dlg.model.itemData(1), "llama-3.3-70b-versatile")
         finally:
             dlg.close()
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows-only console suppression check")
+    def test_windows_console_popup_suppressor_and_pet_no_shadow(self) -> None:
+        patched = apply_hidden_console_kwargs({})
+        self.assertTrue(bool(patched["creationflags"] & subprocess.CREATE_NO_WINDOW))
+        self.assertTrue(bool(patched["startupinfo"].dwFlags & subprocess.STARTF_USESHOWWINDOW))
+        self.assertEqual(patched["startupinfo"].wShowWindow, subprocess.SW_HIDE)
+
+        # Explicit CREATE_NEW_CONSOLE is preserved untouched.
+        explicit = apply_hidden_console_kwargs({"creationflags": subprocess.CREATE_NEW_CONSOLE})
+        self.assertEqual(explicit["creationflags"], subprocess.CREATE_NEW_CONSOLE)
+        self.assertNotIn("startupinfo", explicit)
+
+        # Idempotent patch.
+        suppress_windows_console_popups()
+        first_init = subprocess.Popen.__init__
+        suppress_windows_console_popups()
+        self.assertIs(subprocess.Popen.__init__, first_init)
+
+        with patch("paws_ai.pet.widget.PetModelView", _UnloadedStubModelView):
+            pet = PetWidget(85.0, 16)
+            try:
+                self.assertTrue(bool(pet.windowFlags() & Qt.WindowType.NoDropShadowWindowHint))
+            finally:
+                pet.close()
+                pet.deleteLater()
+                self.app.processEvents()
 
 
 if __name__ == "__main__":

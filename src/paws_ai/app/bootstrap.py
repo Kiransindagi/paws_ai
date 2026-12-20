@@ -126,6 +126,9 @@ def main() -> int:
 
 
 def _run_app(_instance_guard: SingleInstanceGuard) -> int:
+    from paws_ai.core.windows_console import suppress_windows_console_popups
+
+    suppress_windows_console_popups()
     try:
         settings = Settings.from_environment()
     except (TypeError, ValueError):

@@ -195,6 +195,10 @@ def _ocr_worker_main(
     recognizer_factory: Callable[[], Callable[[np.ndarray], tuple[list[str], list[float]]]],
 ) -> None:
     """Top-level Windows-spawned worker loop."""
+    from paws_ai.core.windows_console import suppress_windows_console_popups
+
+    suppress_windows_console_popups()
+    os.environ.setdefault("PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK", "True")
     parent_handle = _open_parent_handle(parent_pid)
     try:
         init_started = time.perf_counter()

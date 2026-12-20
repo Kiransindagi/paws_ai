@@ -1,6 +1,9 @@
+import ctypes
 import logging
 import math
+import os
 import random
+import sys
 import time
 
 from PySide6.QtCore import QPoint, QRect, Qt, QTimer, Signal, Slot
@@ -23,6 +26,37 @@ from paws_ai.pet.preferences import PetPreferences
 from paws_ai.pet.rendering.renderer import PetModelView
 
 logger = logging.getLogger(__name__)
+
+
+def _disable_dwm_frame_effects(hwnd: int) -> None:
+    """Disable Windows 11 DWM border/corner/shadow decorations on the transparent pet."""
+    if sys.platform != "win32" or not hwnd:
+        return
+    try:
+        dwmapi = ctypes.windll.dwmapi
+        nc_disabled = ctypes.c_int(1)  # DWMNCRP_DISABLED
+        dwmapi.DwmSetWindowAttribute(
+            hwnd,
+            2,  # DWMWA_NCRENDERING_POLICY
+            ctypes.byref(nc_disabled),
+            ctypes.sizeof(nc_disabled),
+        )
+        no_round = ctypes.c_int(1)  # DWMWCP_DONOTROUND
+        dwmapi.DwmSetWindowAttribute(
+            hwnd,
+            33,  # DWMWA_WINDOW_CORNER_PREFERENCE
+            ctypes.byref(no_round),
+            ctypes.sizeof(no_round),
+        )
+        no_border = ctypes.c_uint(0xFFFFFFFE)  # DWMWA_COLOR_NONE
+        dwmapi.DwmSetWindowAttribute(
+            hwnd,
+            34,  # DWMWA_BORDER_COLOR
+            ctypes.byref(no_border),
+            ctypes.sizeof(no_border),
+        )
+    except Exception:
+        logger.debug("Could not disable DWM frame effects on pet window.", exc_info=True)
 
 
 class PetWidget(QWidget):
@@ -61,6 +95,7 @@ class PetWidget(QWidget):
             Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
             | Qt.WindowType.Tool
+            | Qt.WindowType.NoDropShadowWindowHint
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
@@ -390,6 +425,8 @@ class PetWidget(QWidget):
         )
 
     def showEvent(self, event: QShowEvent) -> None:
+        if sys.platform == "win32" and os.environ.get("QT_QPA_PLATFORM") != "offscreen":
+            _disable_dwm_frame_effects(int(self.winId()))
         self._behavior_controller.set_visible(True, time.monotonic())
         self._renderer.set_animation_enabled(True)
         if not self._movement_timer.isActive():
