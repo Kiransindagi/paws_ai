@@ -54,6 +54,18 @@ Zero source, test, config, or DB files modified. Completed architecture & planni
 
 ---
 
+## Day 2 / Part 3 Provider Core Completed (2026-12-20)
+
+- **Git checkpoint committed:** `ac8cd56` (Day 2 Part 2 `src/` package migration preserved cleanly before Part 3 edits).
+- **Provider contracts & manager:** added `src/paws_ai/intelligence/providers/base.py` (`AIProvider` Protocol, request/response/capability/health/embedding dataclasses, normalized error hierarchy), `resources.py` (dynamic RAM + optional `nvidia-smi` VRAM assessment, KV-cache + 1 GiB reserve, safe 4 GB/8 GB/16 GB+ & unknown-size handling), `manager.py` (`AIProviderManager` enforcing `local_only_mode=True`, explicit cloud consent, no silent local→cloud fallback, capability & resource checks), and `src/paws_ai/core/credentials.py` (`CredentialStore` Protocol, Win32 DPAPI `WindowsCredentialStore`, `EnvCredentialStore`, `ChainedCredentialStore`, masking, zero plaintext fallback).
+- **Ollama refactored:** `src/paws_ai/intelligence/providers/ollama.py` implements `AIProvider` (`OllamaProvider`, `/api/embed`, configurable `host`/`port`/`base_url`) with 100% backwards compatibility (`LocalAIProvider` alias, `LocalAIError(AIProviderError)`, `chat_json()`, `check_runtime()`, `delete_model()`).
+- **Config & callers wired:** non-secret provider policy fields added to `Settings`, `LocalAISettings`, `LocalAISettingsStore` (never secrets!), `bootstrap.py`, `service.py`, `summaries/builder.py`, and `.env.example`.
+- **Validation:** **`287 passed, 2 skipped, 0 failed`** offline (`+23` new Part 3 tests, `17` subtests); live Ollama **`9/9`**; JS **`5/5`**; Ruff on all Part 3 files **`All checks passed!` (0 errors)**; startup/shutdown **`rc=0`**; live DB (`user_version=2`, `38` obs, `2` summaries) unchanged.
+- **Not yet implemented (strict boundary):** OpenAI, Gemini, NVIDIA, LM Studio, llama.cpp adapters, dashboard redesign, semantic memory.
+- See [docs/architecture/DAY2_PART3_PROVIDER_CORE_REPORT.md](docs/architecture/DAY2_PART3_PROVIDER_CORE_REPORT.md).
+
+---
+
 ## 2. Actual Architecture (As Built)
 
 Single Python 3.12 process (`python -m paws_ai` → `paws_ai/__main__.py` → `paws_ai.app.main`) with:

@@ -51,6 +51,17 @@ class Settings:
     local_ai_enabled_from_env: bool = False
     activity_insights_enabled_from_env: bool = False
     local_ai_model_from_env: bool = False
+    ai_provider: str = "ollama"
+    ai_fallback_provider: str = ""
+    ai_fallback_model: str = ""
+    local_only_mode: bool = True
+    cloud_consent_granted: bool = False
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    ai_provider_from_env: bool = False
+    ai_fallback_provider_from_env: bool = False
+    ai_fallback_model_from_env: bool = False
+    local_only_mode_from_env: bool = False
+    cloud_consent_granted_from_env: bool = False
     activity_database_path: Path = field(
         default_factory=_default_activity_database_path
     )
@@ -93,6 +104,20 @@ class Settings:
             local_ai_enabled_from_env="PAWS_LOCAL_AI_ENABLED" in os.environ,
             activity_insights_enabled_from_env="PAWS_ACTIVITY_INSIGHTS_ENABLED" in os.environ,
             local_ai_model_from_env="PAWS_LOCAL_AI_MODEL" in os.environ,
+            ai_provider=os.getenv("PAWS_AI_PROVIDER", "ollama").strip() or "ollama",
+            ai_fallback_provider=os.getenv("PAWS_AI_FALLBACK_PROVIDER", "").strip(),
+            ai_fallback_model=os.getenv("PAWS_AI_FALLBACK_MODEL", "").strip(),
+            local_only_mode=_parse_bool("PAWS_LOCAL_ONLY", True),
+            cloud_consent_granted=_parse_bool("PAWS_CLOUD_CONSENT", False),
+            ollama_base_url=(
+                os.getenv("PAWS_OLLAMA_BASE_URL", "http://127.0.0.1:11434").strip()
+                or "http://127.0.0.1:11434"
+            ),
+            ai_provider_from_env="PAWS_AI_PROVIDER" in os.environ,
+            ai_fallback_provider_from_env="PAWS_AI_FALLBACK_PROVIDER" in os.environ,
+            ai_fallback_model_from_env="PAWS_AI_FALLBACK_MODEL" in os.environ,
+            local_only_mode_from_env="PAWS_LOCAL_ONLY" in os.environ,
+            cloud_consent_granted_from_env="PAWS_CLOUD_CONSENT" in os.environ,
             activity_database_path=Path(
                 os.getenv(
                     "PAWS_ACTIVITY_DATABASE",
@@ -144,4 +169,6 @@ class Settings:
             or settings.summary_retention_days <= 0
         ):
             raise ValueError("PAWS_SUMMARY_RETENTION_DAYS must be greater than zero.")
+        if settings.ai_provider_from_env and not settings.ai_provider.strip():
+            raise ValueError("PAWS_AI_PROVIDER cannot be empty.")
         return settings

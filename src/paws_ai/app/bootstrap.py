@@ -8,24 +8,27 @@ from PySide6.QtWidgets import (
     QSystemTrayIcon,
 )
 
-from paws_ai.intelligence.analytics.engine import AnalyticsEngine
+from paws_ai.app.hotkeys import GlobalHotkeys
+from paws_ai.app.tray import PetTray
 from paws_ai.core.config import Settings
+from paws_ai.core.credentials import default_credential_store
+from paws_ai.core.diagnostics import log_monitor_stage
 from paws_ai.dashboard.data import DashboardData
 from paws_ai.dashboard.window import DashboardWindow
-from paws_ai.app.hotkeys import GlobalHotkeys
+from paws_ai.intelligence.analytics.engine import AnalyticsEngine
+from paws_ai.intelligence.providers.manager import AIProviderManager
+from paws_ai.intelligence.providers.ollama import OllamaProvider
 from paws_ai.intelligence.service import ActivityIntelligenceController
 from paws_ai.intelligence.settings import LocalAISettings, resolve_local_ai_settings
 from paws_ai.intelligence.settings_dialog import LocalAISettingsDialog
 from paws_ai.intelligence.settings_store import LocalAISettingsStore
 from paws_ai.intelligence.summaries.builder import build_summary_with_optional_ai
-from paws_ai.storage.database import ActivityStore
-from paws_ai.core.diagnostics import log_monitor_stage
 from paws_ai.monitoring.service import ActivityMonitoringController
 from paws_ai.pet.preferences_store import PetPreferencesStore
-from paws_ai.pet.widget import PetWidget
-from paws_ai.storage.retention_settings import RetentionSettingsStore, resolve_retention_settings
 from paws_ai.pet.settings_dialog import PetSettingsDialog
-from paws_ai.app.tray import PetTray
+from paws_ai.pet.widget import PetWidget
+from paws_ai.storage.database import ActivityStore
+from paws_ai.storage.retention_settings import RetentionSettingsStore, resolve_retention_settings
 
 logger = logging.getLogger(__name__)
 
@@ -82,16 +85,24 @@ def main() -> int:
     pet.show()
     app.aboutToQuit.connect(pet.close)
 
+    ollama_provider = OllamaProvider(base_url=settings.ollama_base_url)
+    provider_manager = AIProviderManager(
+        policy=intelligence_preferences.to_provider_policy(),
+        credential_store=default_credential_store(),
+        providers=(ollama_provider,),
+    )
     intelligence = ActivityIntelligenceController(
         settings.activity_database_path,
         intelligence_preferences,
+        provider=ollama_provider,
+        provider_manager=provider_manager,
     )
     monitoring_settings = resolve_retention_settings(settings, retention_settings_store.load())
     analytics_engine = AnalyticsEngine(ActivityStore(settings.activity_database_path))
     monitoring = ActivityMonitoringController(
         monitoring_settings,
         summary_generator=build_summary_with_optional_ai(
-            intelligence.provider,
+            intelligence.provider_manager or intelligence.provider,
             lambda: resolve_local_ai_settings(
                 settings,
                 intelligence_settings_store.load(),

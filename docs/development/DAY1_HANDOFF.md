@@ -291,3 +291,17 @@ Created architecture & planning deliverables:
 - Migrated all `49` original modules into `src/paws_ai/` (`59/59` imports OK, `0` cycles), relocated `build_daily_summary()` to `intelligence/summaries/builder.py` (`storage/database.py` now has `0` upward imports), added `core/paths.py` (`4` new unit tests), updated `pyproject.toml` (`src/` layout, `package-data`, `data-files`, `paws-ai` gui-script, `[tool.ruff.lint]`, `pythonpath = ["src"]`), archived `5` historical docs into `docs/archive/`, left root `LICENSE` pending owner approval.
 - Validated: offline **`264 passed, 2 skipped, 0 failed`**, live OCR `spawn` **`1/1`** (`34.8 ms` max Qt stall, `0` stalls `> 250 ms`), live Ollama **`9/9`**, JS **`5/5`**, startup **`rc=0`**, wheel (`923 KB`, `72` entries) & isolated installed-resource checks passed, live DB `user_version=2` unchanged.
 - **Recommended Day 2 Part 3:** Implement `AIProvider` Protocol, `AIProviderManager`, `resources.py`, Win32 DPAPI `CredentialStore`, and refactor `providers/ollama.py` behind the interface (before adding cloud/OpenAI-compatible adapters).
+
+
+---
+
+# PAWS AI — Day 2 / Part 3 Summary (Universal AI Provider Core)
+
+**Date:** 2026-12-20  
+**Status:** Complete — zero regressions. Full details in [docs/architecture/DAY2_PART3_PROVIDER_CORE_REPORT.md](../architecture/DAY2_PART3_PROVIDER_CORE_REPORT.md).
+
+- Checkpoint commit `ac8cd56` created cleanly for the completed Day 2 Part 2 `src/` package migration.
+- Added `providers/base.py` (`AIProvider` Protocol, unified dataclasses, `is_ai_provider()`, normalized errors), `providers/resources.py` (dynamic RAM + optional `nvidia-smi` VRAM assessment with KV-cache & 1 GiB reserve), `core/credentials.py` (`CredentialStore` Protocol, Win32 DPAPI `WindowsCredentialStore`, `EnvCredentialStore`, `ChainedCredentialStore`, masking, zero plaintext fallback), and `providers/manager.py` (`AIProviderManager` enforcing `local_only_mode=True`, explicit cloud consent, no silent local→cloud fallback, capability & resource checks, explicit fallback routing).
+- Refactored `providers/ollama.py` (`OllamaProvider`, `LocalAIProvider` alias, configurable `host`/`port`/`base_url`, `/api/embed`, backwards-compatible `LocalAIError(AIProviderError)` hierarchy) and integrated non-secret config fields across `core/config.py`, `intelligence/settings.py`, `intelligence/settings_store.py`, `intelligence/settings_dialog.py`, `dashboard/window.py`, `intelligence/service.py`, `intelligence/summaries/builder.py`, `app/bootstrap.py`, and `.env.example`.
+- Validated: offline **`287 passed, 2 skipped, 0 failed`** (`17` subtests, `+23` new Part 3 tests), live Ollama **`9/9`** (`36.22 s`), JS **`5/5`** (`238 ms`), Ruff on all Part 3 files **`All checks passed!` (0 errors)**, startup/shutdown **`rc=0`**, live DB (`user_version=2`, `38` obs, `2` summaries) unchanged.
+- **Not yet implemented (deferred to Part 4):** OpenAI, Gemini, NVIDIA, LM Studio, llama.cpp adapters, dashboard redesign, semantic memory.

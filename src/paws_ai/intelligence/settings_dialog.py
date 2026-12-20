@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 from PySide6.QtCore import Qt, Slot
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -23,6 +25,7 @@ class LocalAISettingsDialog(QDialog):
         parent=None,
     ) -> None:
         super().__init__(parent)
+        self._initial_preferences = preferences
         self.setWindowTitle("Local AI settings")
         self.setMinimumWidth(420)
 
@@ -105,7 +108,8 @@ class LocalAISettingsDialog(QDialog):
         model_name = self.model.currentData()
         if not isinstance(model_name, str) or not model_name.strip():
             model_name = "qwen3:8b"
-        return LocalAISettings(
+        return replace(
+            self._initial_preferences,
             local_ai_enabled=self.local_ai_enabled.isChecked(),
             model_name=model_name,
             inference_interval_seconds=self.inference_interval.value(),

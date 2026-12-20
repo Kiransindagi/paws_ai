@@ -17,6 +17,11 @@ class LocalAISettingsStore:
         "confidence_threshold": "intelligence/confidenceThreshold",
         "ocr_classification_enabled": "intelligence/ocrClassificationEnabled",
         "activity_insights_enabled": "intelligence/activityInsightsEnabled",
+        "provider_id": "intelligence/providerId",
+        "fallback_provider_id": "intelligence/fallbackProviderId",
+        "fallback_model_name": "intelligence/fallbackModelName",
+        "local_only_mode": "intelligence/localOnlyMode",
+        "cloud_consent_granted": "intelligence/cloudConsentGranted",
     }
 
     def __init__(self, settings: QSettings | None = None) -> None:
@@ -44,6 +49,31 @@ class LocalAISettingsStore:
             logger.warning("Ignoring out-of-range stored confidence threshold.")
             confidence_threshold = defaults.confidence_threshold
 
+        provider_id = self._settings.value(
+            self._KEYS["provider_id"],
+            defaults.provider_id,
+        )
+        if not isinstance(provider_id, str) or not provider_id.strip():
+            logger.warning("Ignoring invalid stored AI provider id.")
+            provider_id = defaults.provider_id
+
+        raw_fallback_provider = self._settings.value(
+            self._KEYS["fallback_provider_id"],
+            "",
+        )
+        if isinstance(raw_fallback_provider, str) and raw_fallback_provider.strip():
+            fallback_provider_id: str | None = raw_fallback_provider.strip().lower()
+        else:
+            fallback_provider_id = None
+
+        raw_fallback_model = self._settings.value(
+            self._KEYS["fallback_model_name"],
+            defaults.fallback_model_name,
+        )
+        fallback_model_name = (
+            raw_fallback_model.strip() if isinstance(raw_fallback_model, str) else ""
+        )
+
         return LocalAISettings(
             local_ai_enabled=self._read_bool(
                 "local_ai_enabled",
@@ -65,6 +95,17 @@ class LocalAISettingsStore:
                 "activity_insights_enabled",
                 defaults.activity_insights_enabled,
             ),
+            provider_id=provider_id.strip().lower(),
+            fallback_provider_id=fallback_provider_id,
+            fallback_model_name=fallback_model_name,
+            local_only_mode=self._read_bool(
+                "local_only_mode",
+                defaults.local_only_mode,
+            ),
+            cloud_consent_granted=self._read_bool(
+                "cloud_consent_granted",
+                defaults.cloud_consent_granted,
+            ),
         )
 
     def save(self, preferences: LocalAISettings) -> None:
@@ -75,6 +116,15 @@ class LocalAISettingsStore:
             "confidence_threshold": preferences.confidence_threshold,
             "ocr_classification_enabled": preferences.ocr_classification_enabled,
             "activity_insights_enabled": preferences.activity_insights_enabled,
+            "provider_id": preferences.provider_id.strip().lower(),
+            "fallback_provider_id": (
+                preferences.fallback_provider_id.strip().lower()
+                if preferences.fallback_provider_id
+                else ""
+            ),
+            "fallback_model_name": preferences.fallback_model_name.strip(),
+            "local_only_mode": preferences.local_only_mode,
+            "cloud_consent_granted": preferences.cloud_consent_granted,
         }
         for name, value in values.items():
             self._settings.setValue(self._KEYS[name], value)

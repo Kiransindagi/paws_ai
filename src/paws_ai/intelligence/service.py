@@ -24,24 +24,37 @@ from paws_ai.intelligence.models import (
     ClassifiedObservation,
     InferenceStatus,
 )
+from paws_ai.intelligence.providers.base import (
+    AIProviderError,
+    AIRequest,
+    ModelInfo,
+    RequestCancelledError,
+    is_ai_provider,
+)
+from paws_ai.intelligence.providers.manager import AIProviderManager
 from paws_ai.intelligence.providers.ollama import (
     InferenceCancelled,
     LocalAIError,
     LocalAIProvider,
     LocalModel,
     RuntimeStatus,
+)
+from paws_ai.intelligence.providers.resources import (
+    DEFAULT_SAFETY_RESERVE_BYTES,
+    HardwareSnapshot,
+    assess_local_model_suitability,
     available_system_memory_bytes,
 )
 from paws_ai.intelligence.settings import LocalAISettings
-from paws_ai.storage.database import ActivityStore
 from paws_ai.monitoring.models import ActivityObservation
+from paws_ai.storage.database import ActivityStore
 
 logger = logging.getLogger(__name__)
 
 _MAX_QUEUE_SIZE = 32
 _CLASSIFICATION_CACHE_SECONDS = 600.0
 _MAX_CACHE_ENTRIES = 1_000
-_MODEL_MEMORY_RESERVE_BYTES = 1024**3
+_MODEL_MEMORY_RESERVE_BYTES = DEFAULT_SAFETY_RESERVE_BYTES
 
 
 class ActivityIntelligenceController(QObject):
@@ -60,6 +73,7 @@ class ActivityIntelligenceController(QObject):
         preferences: LocalAISettings | None = None,
         *,
         provider: LocalAIProvider | None = None,
+        provider_manager: AIProviderManager | None = None,
         classifier: ActivityClassifier | None = None,
         analyzer: ProductivityAnalyzer | None = None,
         memory_probe: Callable[[], int | None] = available_system_memory_bytes,
@@ -79,6 +93,19 @@ class ActivityIntelligenceController(QObject):
             self._preferences.confidence_threshold
         )
         self._memory_probe = memory_probe
+        if provider_manager is not None:
+            self._provider_manager: AIProviderManager | None = provider_manager
+        elif is_ai_provider(self._provider):
+            self._provider_manager = AIProviderManager(
+                policy=self._preferences.to_provider_policy(),
+                hardware_probe=lambda: HardwareSnapshot(
+                    total_ram_bytes=None,
+                    available_ram_bytes=self._memory_probe(),
+                ),
+                providers=(self._provider,),
+            )
+        else:
+            self._provider_manager = None
         self._queue: queue.Queue[tuple[int, ActivityObservation]] = queue.Queue(
             maxsize=queue_limit
         )
@@ -126,6 +153,10 @@ class ActivityIntelligenceController(QObject):
     @property
     def provider(self) -> LocalAIProvider:
         return self._provider
+
+    @property
+    def provider_manager(self) -> AIProviderManager | None:
+        return self._provider_manager
 
     @property
     def runtime_status(self) -> RuntimeStatus:
@@ -177,7 +208,11 @@ class ActivityIntelligenceController(QObject):
             self._inference_status = updated
         self.inference_status_changed.emit(updated)
 
-    def _sync_inference_readiness(self, preferences: LocalAISettings, status: RuntimeStatus) -> None:
+    def _sync_inference_readiness(
+        self,
+        preferences: LocalAISettings,
+        status: RuntimeStatus,
+    ) -> None:
         if not preferences.local_ai_enabled:
             self._set_inference_status(
                 state="disabled",
@@ -211,35 +246,32 @@ class ActivityIntelligenceController(QObject):
                 last_skip_reason="model_missing",
             )
             return
-        available_bytes = self._memory_probe()
-        required_bytes = model.size_bytes + _MODEL_MEMORY_RESERVE_BYTES
-        if available_bytes is None or available_bytes < required_bytes:
-            avail_gib = (
-                f"{available_bytes / (1024**3):.1f} GiB"
-                if available_bytes is not None
-                else "unknown"
-            )
-            req_gib = f"{required_bytes / (1024**3):.1f} GiB"
+        suitability = assess_local_model_suitability(
+            ModelInfo(name=model.name, size_bytes=model.size_bytes, local=True),
+            HardwareSnapshot(
+                total_ram_bytes=None,
+                available_ram_bytes=self._memory_probe(),
+            ),
+            safety_reserve_bytes=_MODEL_MEMORY_RESERVE_BYTES,
+        )
+        if not suitability.eligible:
             self._set_inference_status(
                 state="insufficient_memory",
-                reason=(
-                    f"Skipped: '{model.name}' requires {req_gib} free RAM; "
-                    f"{avail_gib} available (rule-based fallback active)."
-                ),
+                reason=suitability.reason,
                 model_name=model.name,
                 provider_available=True,
-                last_skip_reason="insufficient_memory",
-                available_memory_bytes=available_bytes,
-                required_memory_bytes=required_bytes,
+                last_skip_reason=suitability.reason_code,
+                available_memory_bytes=suitability.available_ram_bytes,
+                required_memory_bytes=suitability.required_ram_bytes,
             )
             return
         self._set_inference_status(
             state="ready",
-            reason=f"Ready with '{model.name}' ({available_bytes / (1024**3):.1f} GiB free).",
+            reason=suitability.reason,
             model_name=model.name,
             provider_available=True,
-            available_memory_bytes=available_bytes,
-            required_memory_bytes=required_bytes,
+            available_memory_bytes=suitability.available_ram_bytes,
+            required_memory_bytes=suitability.required_ram_bytes,
         )
 
     def start_background(self) -> None:
@@ -291,6 +323,9 @@ class ActivityIntelligenceController(QObject):
             inference_settings_changed = (
                 previous.local_ai_enabled != preferences.local_ai_enabled
                 or previous.model_name != preferences.model_name
+                or previous.provider_id != preferences.provider_id
+                or previous.local_only_mode != preferences.local_only_mode
+                or previous.cloud_consent_granted != preferences.cloud_consent_granted
                 or previous.ocr_classification_enabled
                 != preferences.ocr_classification_enabled
                 or previous.confidence_threshold
@@ -299,8 +334,12 @@ class ActivityIntelligenceController(QObject):
             if inference_settings_changed:
                 self._inference_revision += 1
                 self._reset_context_requested.set()
+        if self._provider_manager is not None:
+            self._provider_manager.update_policy(preferences.to_provider_policy())
         if inference_settings_changed:
             self._provider.cancel_current_request()
+            if self._provider_manager is not None:
+                self._provider_manager.cancel_current_request()
         if (
             previous.confidence_threshold != preferences.confidence_threshold
             or previous.activity_insights_enabled
@@ -589,22 +628,41 @@ class ActivityIntelligenceController(QObject):
             use_ocr=preferences.ocr_classification_enabled,
         )
         try:
-            response = self._provider.chat_json(
-                preferences.model_name,
-                (
-                    "You are a privacy-preserving activity classifier. "
-                    "Classify only the bounded local fields supplied by the "
-                    "user message; do not request external services, access "
-                    "files, or execute commands."
-                ),
-                self._classifier.prompt_for_model(structured_input),
-                request_guard=lambda: self._inference_settings_are_current(
-                    preferences,
-                    inference_revision,
-                ),
+            system_prompt = (
+                "You are a privacy-preserving activity classifier. "
+                "Classify only the bounded local fields supplied by the "
+                "user message; do not request external services, access "
+                "files, or execute commands."
             )
+            user_prompt = self._classifier.prompt_for_model(structured_input)
+            request_guard = lambda: self._inference_settings_are_current(  # noqa: E731
+                preferences,
+                inference_revision,
+            )
+            if self._provider_manager is not None:
+                ai_response = self._provider_manager.generate(
+                    AIRequest(
+                        model=preferences.model_name,
+                        system_prompt=system_prompt,
+                        user_prompt=user_prompt,
+                        response_format="json",
+                    ),
+                    request_guard=request_guard,
+                    check_resources=False,
+                )
+                response_payload = ai_response.parsed_json or {}
+                latency_seconds = ai_response.latency_seconds
+            else:
+                legacy_response = self._provider.chat_json(
+                    preferences.model_name,
+                    system_prompt,
+                    user_prompt,
+                    request_guard=request_guard,
+                )
+                response_payload = legacy_response.result
+                latency_seconds = legacy_response.latency_seconds
             result = self._classifier.from_model_response(
-                response.result,
+                response_payload,
                 observation,
                 confidence_threshold=preferences.confidence_threshold,
                 use_ocr=preferences.ocr_classification_enabled,
@@ -614,7 +672,7 @@ class ActivityIntelligenceController(QObject):
                 state="active",
                 reason=(
                     f"Classified via '{preferences.model_name}' "
-                    f"in {response.latency_seconds:.2f}s."
+                    f"in {latency_seconds:.2f}s."
                 ),
                 model_name=preferences.model_name,
                 provider_available=True,
@@ -622,13 +680,13 @@ class ActivityIntelligenceController(QObject):
             )
             logger.info(
                 "Local activity classification completed in %.2f seconds.",
-                response.latency_seconds,
+                latency_seconds,
             )
             return result
-        except InferenceCancelled:
+        except (InferenceCancelled, RequestCancelledError):
             logger.info("Local activity inference was cancelled.")
             return fallback
-        except (InvalidClassification, LocalAIError) as error:
+        except (InvalidClassification, AIProviderError, LocalAIError) as error:
             self._failure_count += 1
             self._set_inference_status(
                 state="failed",
@@ -651,29 +709,36 @@ class ActivityIntelligenceController(QObject):
             return fallback
 
     def _has_memory_headroom(self, model: LocalModel) -> bool:
-        available = self._memory_probe()
-        required = model.size_bytes + _MODEL_MEMORY_RESERVE_BYTES
-        if available is not None and available >= required:
+        suitability = assess_local_model_suitability(
+            ModelInfo(name=model.name, size_bytes=model.size_bytes, local=True),
+            HardwareSnapshot(
+                total_ram_bytes=None,
+                available_ram_bytes=self._memory_probe(),
+            ),
+            safety_reserve_bytes=_MODEL_MEMORY_RESERVE_BYTES,
+        )
+        if suitability.eligible:
             self._memory_warning_reported = False
             return True
         avail_gib = (
-            f"{available / (1024**3):.1f} GiB"
-            if available is not None
+            f"{suitability.available_ram_bytes / (1024**3):.1f} GiB"
+            if suitability.available_ram_bytes is not None
             else "unknown"
         )
-        req_gib = f"{required / (1024**3):.1f} GiB"
+        req_gib = (
+            f"{suitability.required_ram_bytes / (1024**3):.1f} GiB"
+            if suitability.required_ram_bytes is not None
+            else "unknown"
+        )
         self._skipped_count += 1
         self._set_inference_status(
             state="insufficient_memory",
-            reason=(
-                f"Skipped: '{model.name}' requires {req_gib} free RAM; "
-                f"{avail_gib} available (rule-based fallback active)."
-            ),
+            reason=suitability.reason,
             model_name=model.name,
             provider_available=self.runtime_status.available,
-            last_skip_reason="insufficient_memory",
-            available_memory_bytes=available,
-            required_memory_bytes=required,
+            last_skip_reason=suitability.reason_code,
+            available_memory_bytes=suitability.available_ram_bytes,
+            required_memory_bytes=suitability.required_ram_bytes,
         )
         if not self._memory_warning_reported:
             self._memory_warning_reported = True

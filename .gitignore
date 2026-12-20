@@ -32,5 +32,6 @@ desktop.ini
 *.pem
 secrets.*
 credentials.*
+!src/paws_ai/core/credentials.py
 .env.*
 !.env.example

@@ -21,10 +21,17 @@ from paws_ai.intelligence.analytics.engine import (
     compute_daily_analytics,
     format_duration,
 )
+from paws_ai.intelligence.providers.base import (
+    AIProviderError,
+    AIRequest,
+    InvalidResponseError,
+    is_ai_provider,
+)
+from paws_ai.intelligence.providers.manager import AIProviderManager
 from paws_ai.intelligence.providers.ollama import LocalAIError
 from paws_ai.intelligence.settings import LocalAISettings
-from paws_ai.storage.database import DailySummary
 from paws_ai.monitoring.models import ActivityObservation
+from paws_ai.storage.database import DailySummary
 
 
 def build_daily_summary(
@@ -231,13 +238,40 @@ def build_summary_with_optional_ai(
             analytics=daily_analytics,
         )
         try:
-            response = provider.chat_json(
-                model_name,
-                system,
-                user,
-            )
-            recommendations = validate_recommendations(response.result)
-        except LocalAIError as error:
+            if isinstance(provider, AIProviderManager):
+                ai_response = provider.generate(
+                    AIRequest(
+                        model=model_name,
+                        system_prompt=system,
+                        user_prompt=user,
+                        response_format="json",
+                    ),
+                    check_resources=False,
+                )
+                result_payload = ai_response.parsed_json
+                if result_payload is None:
+                    raise InvalidResponseError("Summary provider returned no JSON object.")
+            elif is_ai_provider(provider):
+                ai_response = provider.generate(
+                    AIRequest(
+                        model=model_name,
+                        system_prompt=system,
+                        user_prompt=user,
+                        response_format="json",
+                    )
+                )
+                result_payload = ai_response.parsed_json
+                if result_payload is None:
+                    raise InvalidResponseError("Summary provider returned no JSON object.")
+            else:
+                response = provider.chat_json(
+                    model_name,
+                    system,
+                    user,
+                )
+                result_payload = response.result
+            recommendations = validate_recommendations(result_payload)
+        except (AIProviderError, LocalAIError) as error:
             if fallback_to_local:
                 fallback = build_local_summary(
                     summary_date,
@@ -351,11 +385,12 @@ def _generate_local_recommendations(
     # Productivity patterns
     if analytics.peak_productive_hour is not None:
         recommendations["productivity_patterns"].append(
-            f"Peak productivity around {analytics.peak_productive_hour}:00 — schedule deep work then"
+            f"Peak productivity around {analytics.peak_productive_hour}:00 — "
+            "schedule deep work then"
         )
 
     if analytics.work_sessions:
-        categories = set(ws.category for ws in analytics.work_sessions)
+        categories = {ws.category for ws in analytics.work_sessions}
         if len(categories) == 1:
             recommendations["productivity_patterns"].append(
                 f"Single-category focus day: {list(categories)[0]}"
@@ -369,7 +404,8 @@ def _generate_local_recommendations(
         total_idle = sum(ip.duration_seconds for ip in analytics.idle_periods)
         if total_idle > 3600:
             recommendations["productivity_patterns"].append(
-                f"Extended breaks totaling {format_duration(total_idle)} — consider shorter, more frequent breaks"
+                f"Extended breaks totaling {format_duration(total_idle)} — "
+                "consider shorter, more frequent breaks"
             )
 
     # Improvement suggestions
@@ -385,7 +421,8 @@ def _generate_local_recommendations(
 
     if not analytics.work_sessions:
         recommendations["improvement_suggestions"].append(
-            "No sustained focus sessions detected — try the Pomodoro technique (25min focus / 5min break)"
+            "No sustained focus sessions detected — try the Pomodoro technique "
+            "(25min focus / 5min break)"
         )
 
     if analytics.productivity_trend < -0.2:

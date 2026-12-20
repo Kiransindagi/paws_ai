@@ -9,6 +9,7 @@ and animated shadows for depth.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date
 from typing import TYPE_CHECKING
 
@@ -2730,13 +2731,9 @@ class DashboardWindow(QMainWindow):
             return
 
         current = self._intelligence_store.load()
-        updated = LocalAISettings(
+        updated = replace(
+            current,
             local_ai_enabled=self._priv_ai.isChecked(),
-            model_name=current.model_name,
-            inference_interval_seconds=current.inference_interval_seconds,
-            confidence_threshold=current.confidence_threshold,
-            ocr_classification_enabled=current.ocr_classification_enabled,
-            activity_insights_enabled=current.activity_insights_enabled,
         )
 
         try:
