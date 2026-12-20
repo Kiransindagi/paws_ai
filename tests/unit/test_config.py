@@ -2,7 +2,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from paws_ai.config import Settings
+from paws_ai.core.config import Settings
 
 _TEST_ENVIRONMENT = {"LOCALAPPDATA": r"C:\PAWS-AI-test"}
 

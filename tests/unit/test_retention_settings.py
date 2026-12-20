@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QSettings
 
-from paws_ai.retention_settings import (
+from paws_ai.storage.retention_settings import (
     DETAIL_MAX_HOURS,
     SUMMARY_MAX_DAYS,
     RetentionSettings,

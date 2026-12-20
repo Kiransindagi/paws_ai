@@ -18,29 +18,30 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication
 
-from paws_ai.analytics.engine import (
+from paws_ai.intelligence.analytics.engine import (
     AnalyticsEngine,
     analytics_from_summary_payload,
     compute_rolling_history,
 )
-from paws_ai.config import Settings
+from paws_ai.core.config import Settings
 from paws_ai.dashboard.data import DashboardData
 from paws_ai.dashboard.window import DashboardWindow
-from paws_ai.intelligence.classifier import ActivityClassifier, InvalidClassification
+from paws_ai.intelligence.classification.classifier import ActivityClassifier, InvalidClassification
 from paws_ai.intelligence.models import InferenceStatus
-from paws_ai.intelligence.provider import InferenceResponse, LocalAIError, LocalModel, RuntimeStatus
+from paws_ai.intelligence.providers.ollama import InferenceResponse, LocalAIError, LocalModel, RuntimeStatus
 from paws_ai.intelligence.service import ActivityIntelligenceController
 from paws_ai.intelligence.settings import LocalAISettings, resolve_local_ai_settings
-from paws_ai.intelligence.summary import (
+from paws_ai.intelligence.summaries.builder import (
     RECOMMENDATION_KEYS,
     SummaryPrompt,
     build_local_summary,
     build_summary_with_optional_ai,
 )
-from paws_ai.monitoring.database import ActivityStore, build_daily_summary
+from paws_ai.intelligence.summaries.builder import build_daily_summary
+from paws_ai.storage.database import ActivityStore
 from paws_ai.monitoring.models import ActivityObservation, MonitoringHealth
-from paws_ai.monitoring.retention import RetentionManager
-from paws_ai.taxonomy import (
+from paws_ai.storage.retention import RetentionManager
+from paws_ai.core.taxonomy import (
     ActivityCategory,
     category_label,
     classify_productivity,
@@ -595,10 +596,10 @@ class ProductivityPipelineTests(unittest.TestCase):
     def test_end_to_end_monitoring_to_dashboard_workflow(self) -> None:
         import numpy as np
 
-        from paws_ai.monitoring.exclusions import ExclusionPolicy
+        from paws_ai.monitoring.privacy.exclusions import ExclusionPolicy
         from paws_ai.monitoring.models import CapturedFrame, WindowContext
-        from paws_ai.monitoring.ocr import OCRProcessor
-        from paws_ai.monitoring.ocr_worker import SubprocessOCRRecognizer
+        from paws_ai.monitoring.ocr.processor import OCRProcessor
+        from paws_ai.monitoring.ocr.worker import SubprocessOCRRecognizer
         from paws_ai.monitoring.pipeline import ActivityPipeline
         from paws_ai.monitoring.scheduler import CaptureScheduler
         from paws_ai.monitoring.service import ActivityMonitoringController

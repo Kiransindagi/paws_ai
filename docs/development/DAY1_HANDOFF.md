@@ -278,3 +278,16 @@ Created architecture & planning deliverables:
 - Two critical `src/` migration path couplings: `pet_widget.py:52` (`parents[1] / "assets" / "pet" / "cat.glb"`) and `rendering/renderer.py:17` (`_WEB_ROOT` missing from `package-data`).
 - `taxonomy.py`, `analytics/engine.py`, and rule classification are already 100% provider-independent.
 - **Recommended next step (Day 2 / Part 2):** Commit the clean Day 1 baseline + add root `LICENSE`, introduce `core/paths.py`, migrate to `src/paws_ai/` with updated `pyproject.toml` (`package-data`, `[tool.ruff.lint]`, `pythonpath = ["src"]`), and verify all 262 Python + 5 JS tests pass before building `AIProviderManager`.
+
+
+---
+
+# PAWS AI — Day 2 / Part 2 Summary (`src/` Migration & Packaging)
+
+**Date:** 2026-12-20  
+**Status:** Complete — zero regressions. Full details in [docs/architecture/DAY2_PART2_MIGRATION_REPORT.md](../architecture/DAY2_PART2_MIGRATION_REPORT.md).
+
+- Checkpoint commit `2dd5dd7` created cleanly on `main`.
+- Migrated all `49` original modules into `src/paws_ai/` (`59/59` imports OK, `0` cycles), relocated `build_daily_summary()` to `intelligence/summaries/builder.py` (`storage/database.py` now has `0` upward imports), added `core/paths.py` (`4` new unit tests), updated `pyproject.toml` (`src/` layout, `package-data`, `data-files`, `paws-ai` gui-script, `[tool.ruff.lint]`, `pythonpath = ["src"]`), archived `5` historical docs into `docs/archive/`, left root `LICENSE` pending owner approval.
+- Validated: offline **`264 passed, 2 skipped, 0 failed`**, live OCR `spawn` **`1/1`** (`34.8 ms` max Qt stall, `0` stalls `> 250 ms`), live Ollama **`9/9`**, JS **`5/5`**, startup **`rc=0`**, wheel (`923 KB`, `72` entries) & isolated installed-resource checks passed, live DB `user_version=2` unchanged.
+- **Recommended Day 2 Part 3:** Implement `AIProvider` Protocol, `AIProviderManager`, `resources.py`, Win32 DPAPI `CredentialStore`, and refactor `providers/ollama.py` behind the interface (before adding cloud/OpenAI-compatible adapters).

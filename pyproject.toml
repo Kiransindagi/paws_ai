@@ -45,17 +45,38 @@ Homepage = "https://github.com/paws-ai/paws-ai"
 Issues = "https://github.com/paws-ai/paws-ai/issues"
 Repository = "https://github.com/paws-ai/paws-ai"
 
+[project.gui-scripts]
+paws-ai = "paws_ai.app.bootstrap:main"
+
 [build-system]
 requires = ["setuptools>=75", "wheel"]
 build-backend = "setuptools.build_meta"
 
+[tool.setuptools]
+package-dir = {"" = "src"}
+
 [tool.setuptools.packages.find]
-where = ["."]
+where = ["src"]
 include = ["paws_ai*"]
+
+[tool.setuptools.package-data]
+"paws_ai.pet.rendering" = ["web/*.html", "web/*.js"]
+
+[tool.setuptools.data-files]
+"share/paws_ai/assets/pet" = ["assets/pet/cat.glb", "assets/pet/LICENSE.txt"]
 
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+exclude = [
+    ".git",
+    "__pycache__",
+    "assets/pet_candidates",
+    "src/paws_ai/pet/rendering/web",
+    "src/paws_ai/pet/rendering/test",
+]
+
+[tool.ruff.lint]
 select = [
     "E",   # pycodestyle errors
     "W",   # pycodestyle warnings
@@ -72,13 +93,6 @@ ignore = [
     "T201", # print in tests is fine
     "T203", # print in tests is fine
 ]
-exclude = [
-    ".git",
-    "__pycache__",
-    "assets/pet_candidates",
-    "paws_ai/rendering/web",
-    "paws_ai/rendering/test",
-]
 
 [tool.ruff.format]
 quote-style = "double"
@@ -88,12 +102,13 @@ docstring-code-format = true
 
 [tool.mypy]
 python_version = "3.12"
+mypy_path = "src"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = false
 ignore_missing_imports = true
 exclude = [
-    "paws_ai/rendering",
+    "src/paws_ai/pet/rendering",
     "tests",
     "assets",
 ]
@@ -104,6 +119,7 @@ disallow_untyped_defs = true
 warn_return_any = true
 
 [tool.pytest.ini_options]
+pythonpath = ["src"]
 testpaths = ["tests/unit", "tests/integration", "tests/e2e"]
 python_files = "test_*.py"
 python_classes = "Test*"

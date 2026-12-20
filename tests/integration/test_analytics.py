@@ -7,14 +7,14 @@ from pathlib import Path
 
 import pytest
 
-from paws_ai.analytics.engine import (
+from paws_ai.intelligence.analytics.engine import (
     AnalyticsEngine,
     ContextSwitch,
     compute_daily_analytics,
     compute_rolling_history,
     format_duration,
 )
-from paws_ai.monitoring.database import ActivityStore
+from paws_ai.storage.database import ActivityStore
 from paws_ai.monitoring.models import ActivityObservation
 
 
@@ -34,26 +34,26 @@ class TestFormatDuration:
 
 class TestAnalyticsClassification:
     def test_productive_categories(self) -> None:
-        from paws_ai.analytics.engine import _classify_productivity
+        from paws_ai.intelligence.analytics.engine import _classify_productivity
         assert _classify_productivity("coding") == "productive"
         assert _classify_productivity("learning") == "productive"
         assert _classify_productivity("analysis") == "productive"
         assert _classify_productivity("writing") == "productive"
 
     def test_unproductive_categories(self) -> None:
-        from paws_ai.analytics.engine import _classify_productivity
+        from paws_ai.intelligence.analytics.engine import _classify_productivity
         assert _classify_productivity("entertainment") == "unproductive"
         assert _classify_productivity("browsing") == "unproductive"
 
     def test_neutral_categories(self) -> None:
-        from paws_ai.analytics.engine import _classify_productivity
+        from paws_ai.intelligence.analytics.engine import _classify_productivity
         assert _classify_productivity("communication") == "neutral"
         assert _classify_productivity("administrative") == "neutral"
         assert _classify_productivity("data_entry") == "neutral"
         assert _classify_productivity("reading") == "neutral"
 
     def test_unknown_is_neutral(self) -> None:
-        from paws_ai.analytics.engine import _classify_productivity
+        from paws_ai.intelligence.analytics.engine import _classify_productivity
         assert _classify_productivity("unclassified") == "neutral"
         assert _classify_productivity("unknown") == "neutral"
         assert _classify_productivity("random") == "neutral"
@@ -247,7 +247,7 @@ class TestComputeRollingHistory:
         for o in obs:
             store.add_observation(o)
         # Create a minimal summary so has_daily_summary returns True
-        from paws_ai.monitoring.database import build_daily_summary
+        from paws_ai.intelligence.summaries.builder import build_daily_summary
         summary = build_daily_summary(day, obs, datetime.now(UTC))
         store.commit_daily_summary(summary)
 
@@ -301,7 +301,7 @@ class TestAnalyticsEngine:
     def _add_day(self, store: ActivityStore, day: date, obs: list[ActivityObservation]) -> None:
         for o in obs:
             store.add_observation(o)
-        from paws_ai.monitoring.database import build_daily_summary
+        from paws_ai.intelligence.summaries.builder import build_daily_summary
         summary = build_daily_summary(day, obs, datetime.now(UTC))
         store.commit_daily_summary(summary)
 
@@ -403,24 +403,24 @@ class TestAnalyticsEngine:
 
 class TestDistractionScore:
     def test_no_distraction(self) -> None:
-        from paws_ai.analytics.engine import _compute_distraction_score
+        from paws_ai.intelligence.analytics.engine import _compute_distraction_score
         score = _compute_distraction_score(0.0, 3600.0, [])
         assert score == 0.0
 
     def test_full_distraction_time(self) -> None:
-        from paws_ai.analytics.engine import _compute_distraction_score
+        from paws_ai.intelligence.analytics.engine import _compute_distraction_score
         score = _compute_distraction_score(3600.0, 3600.0, [])
         assert score == pytest.approx(0.7, rel=0.01)  # 0.7 * 1.0
 
     def test_context_switch_penalty(self) -> None:
-        from paws_ai.analytics.engine import _compute_distraction_score
+        from paws_ai.intelligence.analytics.engine import _compute_distraction_score
         switches = [ContextSwitch("a", "b", datetime.now(), False) for _ in range(20)]
         score = _compute_distraction_score(0.0, 3600.0, switches)
         # 20/50 = 0.4, capped at 0.3, then * 0.3 = 0.09
         assert score == pytest.approx(0.09, rel=0.01)
 
     def test_caps_at_one(self) -> None:
-        from paws_ai.analytics.engine import _compute_distraction_score
+        from paws_ai.intelligence.analytics.engine import _compute_distraction_score
         switches = [ContextSwitch("a", "b", datetime.now(), False) for _ in range(100)]
         score = _compute_distraction_score(3600.0, 3600.0, switches)
         assert score <= 1.0

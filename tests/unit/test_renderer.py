@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 from urllib.request import urlopen
 
-from paws_ai.rendering.renderer import (
+from paws_ai.pet.rendering.renderer import (
     _WEB_ROOT,
     PetModelView,
     _RendererAssetHandler,

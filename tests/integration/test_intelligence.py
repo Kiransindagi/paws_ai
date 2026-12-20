@@ -10,8 +10,8 @@ from unittest.mock import patch
 from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication
 
-from paws_ai.intelligence.analyzer import ProductivityAnalyzer
-from paws_ai.intelligence.classifier import (
+from paws_ai.intelligence.classification.analyzer import ProductivityAnalyzer
+from paws_ai.intelligence.classification.classifier import (
     ActivityClassifier,
     InvalidClassification,
 )
@@ -20,7 +20,7 @@ from paws_ai.intelligence.models import (
     ActivityClassification,
     ClassificationSource,
 )
-from paws_ai.intelligence.provider import (
+from paws_ai.intelligence.providers.ollama import (
     InferenceCancelled,
     InferenceResponse,
     LocalAIError,
@@ -32,9 +32,9 @@ from paws_ai.intelligence.service import ActivityIntelligenceController
 from paws_ai.intelligence.settings import LocalAISettings
 from paws_ai.intelligence.settings_dialog import LocalAISettingsDialog
 from paws_ai.intelligence.settings_store import LocalAISettingsStore
-from paws_ai.monitoring.database import ActivityStore
+from paws_ai.storage.database import ActivityStore
 from paws_ai.monitoring.models import ActivityObservation
-from paws_ai.pet_events import PetEventType
+from paws_ai.pet.events import PetEventType
 
 
 def _observation(
@@ -103,7 +103,7 @@ class ActivityClassifierTests(unittest.TestCase):
         )
 
     def test_configurable_rules_can_add_a_domain_specific_category(self) -> None:
-        from paws_ai.intelligence.classifier import ActivityRule, ActivityRuleConfig
+        from paws_ai.intelligence.classification.classifier import ActivityRule, ActivityRuleConfig
 
         classifier = ActivityClassifier(
             ActivityRuleConfig(
@@ -364,7 +364,7 @@ class LocalAIProviderTests(unittest.TestCase):
 
     def test_runtime_discovery_uses_only_fixed_loopback_endpoints(self) -> None:
         with patch(
-            "paws_ai.intelligence.provider.http.client.HTTPConnection",
+            "paws_ai.intelligence.providers.ollama.http.client.HTTPConnection",
             self._Connection,
         ):
             status = LocalAIProvider().check_runtime()
@@ -395,7 +395,7 @@ class LocalAIProviderTests(unittest.TestCase):
             }
         }
         with patch(
-            "paws_ai.intelligence.provider.http.client.HTTPConnection",
+            "paws_ai.intelligence.providers.ollama.http.client.HTTPConnection",
             self._Connection,
         ):
             provider = LocalAIProvider(inference_timeout_seconds=8)
@@ -417,7 +417,7 @@ class LocalAIProviderTests(unittest.TestCase):
             "message": {"content": "not-json"}
         }
         with patch(
-            "paws_ai.intelligence.provider.http.client.HTTPConnection",
+            "paws_ai.intelligence.providers.ollama.http.client.HTTPConnection",
             self._Connection,
         ), self.assertRaises(LocalAIError):
             LocalAIProvider().chat_json("local:small", "system", "user")
@@ -440,14 +440,14 @@ class LocalAIProviderTests(unittest.TestCase):
                 raise TimeoutError()
 
         with patch(
-            "paws_ai.intelligence.provider.http.client.HTTPConnection",
+            "paws_ai.intelligence.providers.ollama.http.client.HTTPConnection",
             TimeoutConnection,
         ), self.assertRaisesRegex(LocalAIError, "TimeoutError"):
             LocalAIProvider().chat_json("local:small", "system", "user")
 
     def test_request_guard_cancels_before_sending_activity_fields(self) -> None:
         with patch(
-            "paws_ai.intelligence.provider.http.client.HTTPConnection",
+            "paws_ai.intelligence.providers.ollama.http.client.HTTPConnection",
             self._Connection,
         ):
             provider = LocalAIProvider()
@@ -464,7 +464,7 @@ class LocalAIProviderTests(unittest.TestCase):
     def test_delete_model_uses_delete_endpoint_with_model_name(self) -> None:
         self._Connection.routes["/api/delete"] = {}
         with patch(
-            "paws_ai.intelligence.provider.http.client.HTTPConnection",
+            "paws_ai.intelligence.providers.ollama.http.client.HTTPConnection",
             self._Connection,
         ):
             provider = LocalAIProvider()
@@ -477,7 +477,7 @@ class LocalAIProviderTests(unittest.TestCase):
 
     def test_delete_model_refuses_name_not_installed(self) -> None:
         with patch(
-            "paws_ai.intelligence.provider.http.client.HTTPConnection",
+            "paws_ai.intelligence.providers.ollama.http.client.HTTPConnection",
             self._Connection,
         ):
             provider = LocalAIProvider()

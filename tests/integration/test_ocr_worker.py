@@ -12,12 +12,12 @@ from pathlib import Path
 
 import numpy as np
 
-from paws_ai.config import Settings
-from paws_ai.monitoring.database import ActivityStore
-from paws_ai.monitoring.exclusions import ExclusionPolicy
+from paws_ai.core.config import Settings
+from paws_ai.storage.database import ActivityStore
+from paws_ai.monitoring.privacy.exclusions import ExclusionPolicy
 from paws_ai.monitoring.models import CapturedFrame, MonitoringHealth, WindowContext
-from paws_ai.monitoring.ocr import OCRProcessor
-from paws_ai.monitoring.ocr_worker import (
+from paws_ai.monitoring.ocr.processor import OCRProcessor
+from paws_ai.monitoring.ocr.worker import (
     SubprocessOCRRecognizer,
     prepare_ocr_frame,
 )

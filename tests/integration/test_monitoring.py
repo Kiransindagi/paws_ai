@@ -6,19 +6,19 @@ from unittest.mock import patch
 
 import numpy as np
 
-from paws_ai.monitoring.capture import MSSScreenCapture
-from paws_ai.monitoring.exclusions import ExclusionPolicy
-from paws_ai.monitoring.idle import WindowsIdleDetector
+from paws_ai.monitoring.capture.screen import MSSScreenCapture
+from paws_ai.monitoring.privacy.exclusions import ExclusionPolicy
+from paws_ai.monitoring.capture.idle import WindowsIdleDetector
 from paws_ai.monitoring.models import (
     CapturedFrame,
     OCRResult,
     WindowContext,
 )
-from paws_ai.monitoring.ocr import OCRProcessor, PaddleOCRRecognizer
+from paws_ai.monitoring.ocr.processor import OCRProcessor, PaddleOCRRecognizer
 from paws_ai.monitoring.pipeline import ActivityPipeline
 from paws_ai.monitoring.scheduler import CaptureScheduler
-from paws_ai.monitoring.vision import OpenCVScreenChangeDetector
-from paws_ai.monitoring.windows import WindowsForegroundWindowProvider
+from paws_ai.monitoring.capture.vision import OpenCVScreenChangeDetector
+from paws_ai.monitoring.capture.windows import WindowsForegroundWindowProvider
 
 
 class _FakeRecognizer:
@@ -168,30 +168,30 @@ class ForegroundWindowTests(unittest.TestCase):
         provider = WindowsForegroundWindowProvider()
         with (
             patch(
-                "paws_ai.monitoring.windows.win32gui.GetForegroundWindow",
+                "paws_ai.monitoring.capture.windows.win32gui.GetForegroundWindow",
                 return_value=123,
             ),
             patch(
-                "paws_ai.monitoring.windows.win32gui.GetWindowText",
+                "paws_ai.monitoring.capture.windows.win32gui.GetWindowText",
                 return_value="Local project",
             ),
             patch(
-                "paws_ai.monitoring.windows.win32process.GetWindowThreadProcessId",
+                "paws_ai.monitoring.capture.windows.win32process.GetWindowThreadProcessId",
                 return_value=(1, 456),
             ),
             patch(
-                "paws_ai.monitoring.windows.win32api.OpenProcess",
+                "paws_ai.monitoring.capture.windows.win32api.OpenProcess",
                 return_value=object(),
             ),
             patch(
-                "paws_ai.monitoring.windows.win32process.GetModuleFileNameEx",
+                "paws_ai.monitoring.capture.windows.win32process.GetModuleFileNameEx",
                 return_value=r"C:\Apps\editor.exe",
             ),
             patch(
-                "paws_ai.monitoring.windows.win32gui.GetWindowRect",
+                "paws_ai.monitoring.capture.windows.win32gui.GetWindowRect",
                 return_value=(10, 20, 410, 320),
             ),
-            patch("paws_ai.monitoring.windows.win32api.CloseHandle") as close_handle,
+            patch("paws_ai.monitoring.capture.windows.win32api.CloseHandle") as close_handle,
         ):
             window = provider.get_active_window()
 
@@ -208,11 +208,11 @@ class ForegroundWindowTests(unittest.TestCase):
         provider = WindowsForegroundWindowProvider()
         with (
             patch(
-                "paws_ai.monitoring.windows.win32gui.GetForegroundWindow",
+                "paws_ai.monitoring.capture.windows.win32gui.GetForegroundWindow",
                 return_value=0,
             ),
             patch(
-                "paws_ai.monitoring.windows.win32gui.GetWindowText"
+                "paws_ai.monitoring.capture.windows.win32gui.GetWindowText"
             ) as get_title,
         ):
             self.assertIsNone(provider.get_active_window())

@@ -42,6 +42,18 @@ Zero source, test, config, or DB files modified. Completed architecture & planni
 
 ---
 
+## Day 2 / Part 2 Migration Completed (2026-12-20)
+
+- **Git checkpoint committed:** `2dd5dd7` (Day 1 baseline preserved safely before moving any file).
+- **Package layout migrated:** all `49` original modules moved via `git mv` into `src/paws_ai/` (`app/`, `core/`, `monitoring/{capture,ocr,privacy}/`, `storage/`, `intelligence/{analytics,classification,providers,summaries}/`, `dashboard/`, `pet/rendering/`). `59/59` import cleanly, **`0` top-level cycles**, `storage/database.py` cleanly separated from `build_daily_summary()`.
+- **Centralized paths:** added `src/paws_ai/core/paths.py` (`+4` tests in `tests/unit/test_paths.py`).
+- **Packaging & wheel verified:** `paws_ai-0.1.0-py3-none-any.whl` (`923 KB`, `72` entries) bundles `web/` + `assets/pet/cat.glb` + `LICENSE.txt`, excludes `pet_candidates`/`monkey_idle`/`node_modules`; `paws-ai` gui-script installed; isolated wheel resource check passed.
+- **Validation:** **`264 passed, 2 skipped, 0 failed`** offline; live OCR `spawn` **`1/1`** (`max_qt_gap_ms=34.8`, `stalls=0`); live Ollama **`9/9`**; JS **`5/5`**; app startup **`rc=0`**; existing DB `user_version=2` unchanged.
+- **Archived:** `5` historical audit docs moved to `docs/archive/`. Root `LICENSE` left pending owner approval.
+- See [docs/architecture/DAY2_PART2_MIGRATION_REPORT.md](docs/architecture/DAY2_PART2_MIGRATION_REPORT.md).
+
+---
+
 ## 2. Actual Architecture (As Built)
 
 Single Python 3.12 process (`python -m paws_ai` → `paws_ai/__main__.py` → `paws_ai.app.main`) with:

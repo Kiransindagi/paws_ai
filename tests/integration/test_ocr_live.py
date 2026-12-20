@@ -16,7 +16,7 @@ import cv2
 import numpy as np
 
 from paws_ai.monitoring.models import CapturedFrame
-from paws_ai.monitoring.ocr_worker import SubprocessOCRRecognizer
+from paws_ai.monitoring.ocr.worker import SubprocessOCRRecognizer
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 

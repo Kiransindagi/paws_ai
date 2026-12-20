@@ -7,12 +7,12 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QApplication
 
-from paws_ai.config import Settings
-from paws_ai.monitoring.database import ActivityStore
+from paws_ai.core.config import Settings
+from paws_ai.storage.database import ActivityStore
 from paws_ai.monitoring.models import ActivityObservation
 from paws_ai.monitoring.pipeline import PollResult
 from paws_ai.monitoring.service import ActivityMonitoringController
-from paws_ai.tray import PetTray
+from paws_ai.app.tray import PetTray
 
 
 class _FakePipeline:

@@ -1,6 +1,7 @@
 # PAWS AI — System Architecture (as built)
 
-Last verified: 2026-12-20 against the working tree (commit `49bf40f` plus uncommitted changes).
+Last verified: 2026-12-20 (Day 2 / Part 2 `src/paws_ai/` migration complete; see [DAY2_PART2_MIGRATION_REPORT.md](DAY2_PART2_MIGRATION_REPORT.md)).
+Note: the package now lives under `src/paws_ai/` (`app/`, `core/`, `monitoring/{capture,ocr,privacy}/`, `storage/`, `intelligence/{analytics,classification,providers,summaries}/`, `dashboard/`, `pet/rendering/`), with centralized path resolution in `src/paws_ai/core/paths.py` and `build_daily_summary()` moved into `src/paws_ai/intelligence/summaries/builder.py`.
 This document describes the code as it exists. It is not a design target.
 Earlier versions are kept in `docs/archive/pre-audit-2026-12-20/`. Those versions described modules that do not
 exist (`paws_ai/pet/`, `paws_ai/platform/`, `paws_ai/utils/logging.py`).

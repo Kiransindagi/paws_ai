@@ -22,7 +22,7 @@ jobs:
       - name: Ruff format check
         run: ruff format --check .
       - name: MyPy type check
-        run: mypy paws_ai
+        run: mypy src/paws_ai
 
   offline-tests:
     name: Offline Tests (Unit + Integration)
@@ -37,7 +37,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
       - name: Python syntax validation
-        run: python -m compileall -q paws_ai tests
+        run: python -m compileall -q src tests
       - name: Run offline tests
         env:
           QT_QPA_PLATFORM: offscreen

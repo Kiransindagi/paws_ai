@@ -4,8 +4,8 @@ from unittest.mock import patch
 
 from PySide6.QtWidgets import QApplication
 
-from paws_ai.config import Settings
-from paws_ai.hotkeys import GlobalHotkeys
+from paws_ai.core.config import Settings
+from paws_ai.app.hotkeys import GlobalHotkeys
 
 
 class _FakeListener:
@@ -48,7 +48,7 @@ class GlobalHotkeysTests(unittest.TestCase):
             quit_hotkey="<ctrl>+<alt>+q",
         )
         with patch(
-            "paws_ai.hotkeys.keyboard.GlobalHotKeys",
+            "paws_ai.app.hotkeys.keyboard.GlobalHotKeys",
             side_effect=create_listener,
         ):
             hotkeys = GlobalHotkeys(settings)

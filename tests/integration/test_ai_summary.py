@@ -2,9 +2,9 @@ import unittest
 from datetime import UTC, date, datetime
 from unittest.mock import MagicMock
 
-from paws_ai.intelligence.provider import InferenceResponse, LocalAIError, LocalAIProvider
+from paws_ai.intelligence.providers.ollama import InferenceResponse, LocalAIError, LocalAIProvider
 from paws_ai.intelligence.settings import LocalAISettings
-from paws_ai.intelligence.summary import (
+from paws_ai.intelligence.summaries.builder import (
     RECOMMENDATION_KEYS,
     SummaryPrompt,
     build_summary_with_optional_ai,

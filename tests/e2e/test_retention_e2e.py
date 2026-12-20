@@ -5,12 +5,12 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock
 
-from paws_ai.intelligence.provider import InferenceResponse, LocalAIError
+from paws_ai.intelligence.providers.ollama import InferenceResponse, LocalAIError
 from paws_ai.intelligence.settings import LocalAISettings
-from paws_ai.intelligence.summary import RECOMMENDATION_KEYS, build_summary_with_optional_ai
-from paws_ai.monitoring.database import ActivityStore
+from paws_ai.intelligence.summaries.builder import RECOMMENDATION_KEYS, build_summary_with_optional_ai
+from paws_ai.storage.database import ActivityStore
 from paws_ai.monitoring.models import ActivityObservation
-from paws_ai.monitoring.retention import RetentionManager, SummaryGenerationError
+from paws_ai.storage.retention import RetentionManager, SummaryGenerationError
 
 # A fixed past local day, well outside the 24-hour detail window.
 PAST_DAY = date(2026, 12, 10)

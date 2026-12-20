@@ -5,7 +5,8 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 from paws_ai.dashboard.data import DashboardData
-from paws_ai.monitoring.database import ActivityStore, build_daily_summary
+from paws_ai.intelligence.summaries.builder import build_daily_summary
+from paws_ai.storage.database import ActivityStore
 from paws_ai.monitoring.models import ActivityObservation
 
 DAY_A = date(2026, 12, 14)

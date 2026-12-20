@@ -4,6 +4,8 @@ __pycache__/
 .env
 .pytest_cache/
 paws_ai/rendering/node_modules/
+**/node_modules/
+src/*.egg-info/
 activity.sqlite3*
 *.sqlite3
 *.sqlite3-wal

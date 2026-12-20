@@ -2,13 +2,13 @@ import math
 import random
 import unittest
 
-from paws_ai.behavior import (
+from paws_ai.pet.behavior import (
     BehaviorController,
     BehaviorPriority,
     PetBehavior,
 )
-from paws_ai.pet_events import PetEvent, PetEventType
-from paws_ai.pet_preferences import Personality, PetPreferences
+from paws_ai.pet.events import PetEvent, PetEventType
+from paws_ai.pet.preferences import Personality, PetPreferences
 
 
 class BehaviorControllerTests(unittest.TestCase):

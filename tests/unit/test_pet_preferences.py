@@ -5,12 +5,12 @@ from pathlib import Path
 from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication
 
-from paws_ai.pet_preferences import (
+from paws_ai.pet.preferences import (
     Personality,
     PetPreferences,
 )
-from paws_ai.pet_preferences_store import PetPreferencesStore
-from paws_ai.settings_dialog import PetSettingsDialog
+from paws_ai.pet.preferences_store import PetPreferencesStore
+from paws_ai.pet.settings_dialog import PetSettingsDialog
 
 
 class PetPreferencesTests(unittest.TestCase):

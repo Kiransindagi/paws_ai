@@ -4,9 +4,10 @@ import unittest
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
-from paws_ai.monitoring.database import ActivityStore, build_daily_summary
+from paws_ai.intelligence.summaries.builder import build_daily_summary
+from paws_ai.storage.database import ActivityStore
 from paws_ai.monitoring.models import ActivityObservation
-from paws_ai.monitoring.retention import RetentionManager, SummaryGenerationError
+from paws_ai.storage.retention import RetentionManager, SummaryGenerationError
 
 
 def _observation(observed_at: datetime, is_idle: bool = False) -> ActivityObservation:
@@ -173,7 +174,7 @@ class ActivityStoreTests(unittest.TestCase):
         manager.recover_unfinished_jobs(now)
 
         with self.assertLogs(
-            "paws_ai.monitoring.retention",
+            "paws_ai.storage.retention",
             level="WARNING",
         ) as captured, self.assertRaises(SummaryGenerationError):
             manager.run(now)

@@ -7,10 +7,10 @@ from PySide6.QtCore import QPoint, QPointF, QRect, Qt, Signal
 from PySide6.QtGui import QGuiApplication, QImage, QMouseEvent
 from PySide6.QtWidgets import QApplication, QWidget
 
-from paws_ai.behavior import PetBehavior
-from paws_ai.pet_events import PetEvent, PetEventType
-from paws_ai.pet_preferences import PetPreferences
-from paws_ai.pet_widget import PetWidget
+from paws_ai.pet.behavior import PetBehavior
+from paws_ai.pet.events import PetEvent, PetEventType
+from paws_ai.pet.preferences import PetPreferences
+from paws_ai.pet.widget import PetWidget
 
 
 class _StubModelView(QWidget):
@@ -64,7 +64,7 @@ class PetWidgetTests(unittest.TestCase):
 
     def setUp(self) -> None:
         self.renderer_patch = patch(
-            "paws_ai.pet_widget.PetModelView",
+            "paws_ai.pet.widget.PetModelView",
             _StubModelView,
         )
         self.renderer_patch.start()
@@ -189,9 +189,9 @@ class PetWidgetTests(unittest.TestCase):
         bounds.bottom() - self.pet.height() + 1 + overhang.y()
 
         with (
-            patch("paws_ai.pet_widget.random.random", return_value=0.0),
-            patch("paws_ai.pet_widget.random.choice", return_value="left"),
-            patch("paws_ai.pet_widget.random.randint", return_value=min_y + 10),
+            patch("paws_ai.pet.widget.random.random", return_value=0.0),
+            patch("paws_ai.pet.widget.random.choice", return_value="left"),
+            patch("paws_ai.pet.widget.random.randint", return_value=min_y + 10),
         ):
             target = self.pet._choose_target()
 
@@ -205,9 +205,9 @@ class PetWidgetTests(unittest.TestCase):
         max_y = bounds.bottom() - self.pet.height() + 1 + overhang.y()
 
         with (
-            patch("paws_ai.pet_widget.random.random", return_value=1.0),
+            patch("paws_ai.pet.widget.random.random", return_value=1.0),
             patch(
-                "paws_ai.pet_widget.random.randint",
+                "paws_ai.pet.widget.random.randint",
                 side_effect=(min_x, max_y),
             ),
         ):
@@ -216,7 +216,7 @@ class PetWidgetTests(unittest.TestCase):
         self.assertEqual(target, QPoint(min_x, max_y))
 
     def test_walking_speed_is_randomized_for_each_target(self) -> None:
-        with patch("paws_ai.pet_widget.random.uniform", return_value=1.3):
+        with patch("paws_ai.pet.widget.random.uniform", return_value=1.3):
             self.pet._start_wandering(time.monotonic())
 
         self.assertAlmostEqual(self.pet._walk_speed, self.pet._movement_speed * 1.3)
@@ -225,7 +225,7 @@ class PetWidgetTests(unittest.TestCase):
         primary = _FakeScreen(QRect(0, 0, 1920, 1080))
         secondary = _FakeScreen(QRect(-1280, 0, 1280, 1024))
         with patch(
-            "paws_ai.pet_widget.QGuiApplication.screenAt",
+            "paws_ai.pet.widget.QGuiApplication.screenAt",
             return_value=secondary,
         ):
             clamped = self.pet._clamp_position(QPoint(-2000, -100))
@@ -234,11 +234,11 @@ class PetWidgetTests(unittest.TestCase):
 
         with (
             patch(
-                "paws_ai.pet_widget.QGuiApplication.screenAt",
+                "paws_ai.pet.widget.QGuiApplication.screenAt",
                 return_value=None,
             ),
             patch(
-                "paws_ai.pet_widget.QGuiApplication.screens",
+                "paws_ai.pet.widget.QGuiApplication.screens",
                 return_value=[primary, secondary],
             ),
         ):

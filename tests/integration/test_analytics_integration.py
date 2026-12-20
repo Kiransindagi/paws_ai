@@ -10,16 +10,17 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from paws_ai.analytics.engine import (
+from paws_ai.intelligence.analytics.engine import (
     AnalyticsEngine,
     compute_daily_analytics,
 )
-from paws_ai.intelligence.provider import LocalAIError
+from paws_ai.intelligence.providers.ollama import LocalAIError
 from paws_ai.intelligence.settings import LocalAISettings
-from paws_ai.intelligence.summary import build_summary_with_optional_ai
-from paws_ai.monitoring.database import ActivityStore, build_daily_summary
+from paws_ai.intelligence.summaries.builder import build_summary_with_optional_ai
+from paws_ai.intelligence.summaries.builder import build_daily_summary
+from paws_ai.storage.database import ActivityStore
 from paws_ai.monitoring.models import ActivityObservation
-from paws_ai.monitoring.retention import RetentionManager, SummaryGenerationError
+from paws_ai.storage.retention import RetentionManager, SummaryGenerationError
 
 
 def _observation(
