@@ -13,6 +13,7 @@
   <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11-111214?logo=windows&logoColor=white" alt="Windows 10/11" />
   <img src="https://img.shields.io/badge/UI-PySide6%20%2B%20Three.js-111214" alt="PySide6 + Three.js" />
   <img src="https://img.shields.io/badge/Privacy-Local--First%20%26%20Opt--In-15803D" alt="Local-First & Opt-In" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-15803D" alt="License: Apache 2.0" /></a>
 </p>
 
 <p align="center">
@@ -300,9 +301,11 @@ Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md), [CODE
 
 ## License
 
-A root project license has **not yet been selected** by the project owner. No open-source license grant is implied for the application source code until a root `LICENSE` file is added.
+PAWS AI source code is licensed under the **Apache License, Version 2.0** (`Copyright 2026 Kiran Sindagi`). See [LICENSE](LICENSE) for the full license text.
 
-Third-party asset licenses remain intact — see [docs/ASSET_LICENSES.md](docs/ASSET_LICENSES.md) (the production 3D cat model in `assets/pet/cat.glb` is CC0 1.0 under [assets/pet/LICENSE.txt](assets/pet/LICENSE.txt)).
+Under Apache License 2.0, you may use, modify, and distribute this software (including commercially) with copyright, license, and notice preservation, provided on an **"as is" basis without warranty**.
+
+Third-party libraries and assets retain their original licenses — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [docs/ASSET_LICENSES.md](docs/ASSET_LICENSES.md). In particular, the production 3D cat model (`assets/pet/cat.glb`) is CC0 1.0 Universal under [assets/pet/LICENSE.txt](assets/pet/LICENSE.txt), and the bundled Three.js renderer library (`scene.bundle.js`) is licensed under the MIT License.
 
 ---
 

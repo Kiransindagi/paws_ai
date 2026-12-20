@@ -51,3 +51,7 @@ Automated tests must never capture the real desktop or require real cloud API ke
 2. Keep changes focused and small.
 3. Update relevant documentation under `docs/` when changing user-facing behavior or configuration.
 4. Report exact test results (passed, skipped, failed separately) in the PR description.
+
+## Licensing of Contributions
+
+PAWS AI is licensed under the [Apache License, Version 2.0](LICENSE). By submitting a pull request or other contribution to this repository, you agree that your contribution will be licensed under the Apache License, Version 2.0 (see Section 5 of `LICENSE`).

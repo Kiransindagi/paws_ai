@@ -5,7 +5,7 @@ This document consolidates the complete engineering history of PAWS AI — from 
 > **Repository:** `https://github.com/Kiransindagi/paws_ai`  
 > **Primary branch:** `main`  
 > **Target platform:** Windows 10/11, Python 3.12+  
-> **License status:** Root project `LICENSE` pending owner approval (third-party asset licenses preserved intact)
+> **License status:** Apache License 2.0 (`LICENSE`, `Copyright 2026 Kiran Sindagi`); third-party notices in `THIRD_PARTY_NOTICES.md`
 
 ---
 
@@ -349,22 +349,23 @@ PAWS AI/
 ├── CHANGELOG.md
 ├── CODE_OF_CONDUCT.md
 ├── CONTRIBUTING.md
+├── LICENSE
 ├── pyproject.toml
 ├── README.md
 ├── requirements.txt
 ├── requirements-monitoring.txt
-└── SECURITY.md
+├── SECURITY.md
+└── THIRD_PARTY_NOTICES.md
 ```
 
 ---
 
 ## 14. Release Readiness and Remaining Work
 
-- **Completed & verified:** Modular `src/` layout, wheel packaging & resource resolution, official branding, clean public docs (`0` broken links, `0` milestone leaks), GitHub templates, DB v2 → v3 migration suite, `330 passed / 2 skipped / 0 failed` offline suite, live Ollama `9/9`, OCR worker `11/11`, JS `5/5`, startup/shutdown `rc=0`.
-- **Blocked (owner decision required before publishing):**
-  1. Select and add a root project `LICENSE` file (`pyproject.toml` no longer claims MIT).
-  2. Decide whether unverified candidate archives under `assets/pet_candidates/` should stay in the public Git repository (already excluded from wheels).
-  3. Owner review and approval before pushing to `https://github.com/Kiransindagi/paws_ai` or creating a release tag.
+- **Completed & verified:** Modular `src/` layout, Apache License 2.0 (`LICENSE` + `THIRD_PARTY_NOTICES.md` + PEP 639 `Apache-2.0` wheel metadata), wheel packaging & resource resolution, official branding, clean public docs (`0` broken links, `0` milestone leaks), GitHub templates, DB v2 → v3 migration suite, `330 passed / 2 skipped / 0 failed` offline suite, live Ollama `9/9`, OCR worker `11/11`, JS `5/5`, startup/shutdown `rc=0`.
+- **Blocked (owner action required before publishing):**
+  1. Decide whether unverified candidate archives under `assets/pet_candidates/` (`gobkit-vol6/Proboscismonkey.glb` and `2` `.zip` archives, already excluded from wheels) should stay in the public Git repository.
+  2. Reconcile the local repository with the existing GitHub repository (`https://github.com/Kiransindagi/paws_ai`) and push / create a release tag manually after owner review.
 - **Pending non-blocking improvements:**
   - Clean up remaining repo-wide Ruff (`55` items) and MyPy (`37` items across `17` of `91` files).
   - Run GitHub Actions CI + `pip-audit` after pushing.

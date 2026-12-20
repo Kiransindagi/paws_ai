@@ -25,6 +25,8 @@ Welcome to the PAWS AI documentation. Everything here describes the current appl
 
 ## Reference & Maintainer Docs
 
+- [Apache License 2.0](../LICENSE)
+- [Third-Party Notices](../THIRD_PARTY_NOTICES.md)
 - [Third-Party Asset Licenses](ASSET_LICENSES.md)
 - [Bug Tracker](BUG_TRACKER.md)
 - [Test Report](TEST_REPORT.md)

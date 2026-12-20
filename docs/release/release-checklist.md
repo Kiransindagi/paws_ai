@@ -38,7 +38,7 @@ Status key: **Verified** | **Needs work** | **Blocked** | **Not applicable**
 
 | Item | Status | Notes |
 | --- | --- | --- |
-| Wheel contents & required assets | **Verified** | Verified wheel includes `web/`, `cat.glb`, `LICENSE.txt`, and `branding/paws-ai-logo.png`, excludes `pet_candidates`/`node_modules` |
+| Wheel contents & required assets | **Verified** | Verified wheel has `License-Expression: Apache-2.0`, bundles `LICENSE`, `THIRD_PARTY_NOTICES.md`, `web/`, `cat.glb`, `LICENSE.txt`, and `branding/paws-ai-logo.png`, excludes `pet_candidates`/`node_modules` |
 | `paws-ai` GUI entry point & `pyproject.toml` URLs | **Verified** | Points to `paws_ai.app.bootstrap:main` and `https://github.com/Kiransindagi/paws_ai` |
 | Version metadata (`0.1.0`) | **Verified** | Consistent across `pyproject.toml` and About card |
 | Windows compatibility | **Verified** | Primary target platform (Python 3.12+) |
@@ -65,6 +65,6 @@ Status key: **Verified** | **Needs work** | **Blocked** | **Not applicable**
 | `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md` | **Verified** | Updated paths, commands, and security scope |
 | Issue & PR templates | **Verified** | `.github/ISSUE_TEMPLATE/` and `.github/PULL_REQUEST_TEMPLATE.md` present |
 | GitHub Actions CI run | **Needs work** | Workflow updated locally; has not yet executed on GitHub Actions |
-| **Root project `LICENSE` decision** | **Blocked** | Owner has not yet approved a root license (`pyproject.toml` no longer claims MIT) |
-| Third-party asset provenance | **Needs work** | Production `cat.glb` (CC0) and `paws-ai-logo.png` cleared; `assets/pet_candidates/gobkit-vol6/` & `.zip` archives remain unreviewed backups (excluded from wheel) |
-| Tagged public release & GitHub push | **Blocked** | Requires owner approval after resolving root `LICENSE` |
+| **Root project `LICENSE` decision** | **Verified** | Apache License 2.0 in root `LICENSE` (`Copyright 2026 Kiran Sindagi`), PEP 639 `license = "Apache-2.0"` in `pyproject.toml`, and `THIRD_PARTY_NOTICES.md` bundled in wheel |
+| Third-party asset provenance | **Needs work** | Bundled assets cleared (`cat.glb` CC0 1.0, Three.js MIT notice in `THIRD_PARTY_NOTICES.md`, `paws-ai-logo.png` owner branding); `assets/pet_candidates/gobkit-vol6/Proboscismonkey.glb` & `2` `.zip` archives remain unreviewed backups (excluded from wheel) |
+| Tagged public release & GitHub push | **Blocked** | Root `LICENSE` resolved; pending owner decision on candidate archives in public Git history and manual reconciliation/push to `https://github.com/Kiransindagi/paws_ai` |

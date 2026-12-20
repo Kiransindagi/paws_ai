@@ -20,4 +20,4 @@ All notable changes to PAWS AI are documented in this file.
 
 ### Notes
 - Monitoring, AI inference, and semantic memory all remain **off by default**.
-- A root project license has not yet been selected; see [docs/ASSET_LICENSES.md](docs/ASSET_LICENSES.md).
+- Adopted Apache License 2.0 ([LICENSE](LICENSE), `Copyright 2026 Kiran Sindagi`) and added [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) with PEP 639 `Apache-2.0` wheel metadata.
