@@ -27,6 +27,7 @@ from paws_ai.intelligence.analytics.engine import (
     compute_daily_analytics,
     format_duration,
 )
+from paws_ai.intelligence.learning import compute_learning_breakdown
 from paws_ai.intelligence.providers.base import (
     AIProviderError,
     AIRequest,
@@ -63,6 +64,7 @@ def build_daily_summary(
     computed_analytics = (
         analytics if analytics is not None else compute_daily_analytics(summary_date, observations)
     )
+    learning_breakdown = compute_learning_breakdown(observations)
     category_totals = dict(categories)
     payload: dict[str, object] = {
         "summary_date": summary_date.isoformat(),
@@ -70,6 +72,7 @@ def build_daily_summary(
         "total_active_computer_usage_seconds": active_seconds,
         "total_idle_seconds": idle_seconds,
         "category_durations_seconds": category_totals,
+        "learning_breakdown": learning_breakdown,
         "achievements": [],
         "potential_distractions": [],
         "productivity_patterns": [],
@@ -112,6 +115,7 @@ class SummaryPrompt:
         *,
         analytics: DailyAnalytics | None = None,
         memory_context: Sequence[RetrievedMemory] = (),
+        learning_breakdown: Mapping[str, float] | None = None,
     ) -> tuple[str, str]:
         # Build base aggregate
         aggregate: dict[str, object] = {
@@ -155,14 +159,20 @@ class SummaryPrompt:
                 "distraction_score": round(resolved_analytics.distraction_score, 2),
             }
 
+        if learning_breakdown is not None:
+            aggregate["learning_breakdown"] = {
+                str(key): round(float(val), 1) for key, val in sorted(learning_breakdown.items())
+            }
+
         system = (
-            "You write a concise, supportive daily productivity summary from "
-            "aggregate category durations and analytics. Return only one JSON object with "
-            "exactly these keys: " + ", ".join(RECOMMENDATION_KEYS) + ". Each "
-            "value is a list of at most three short plain-text strings. Do not "
-            "invent applications, websites, or content that is not present in "
-            "the category names or analytics. Do not mention exact durations as facts beyond "
-            "the supplied numbers. Be specific and actionable."
+            "You are a thoughtful, encouraging human productivity and learning coach. "
+            "Write a concise daily summary from aggregate category durations, learning "
+            "breakdowns, and analytics. Return only one JSON object with exactly these keys: "
+            + ", ".join(RECOMMENDATION_KEYS)
+            + ". Each value is a list of at most three short plain-text sentences written in "
+            "natural, non-judgmental English. Avoid robotic phrasing such as "
+            "'Unknown led your active time'. Do not invent applications, websites, achievements, "
+            "or topic mastery not present in the supplied numbers. Be specific and actionable."
         )
         if memory_context:
             aggregate["historical_memory_context"] = [
@@ -267,6 +277,8 @@ def build_summary_with_optional_ai(
             except Exception:
                 memory_context = []
 
+        raw_lb = base.payload.get("learning_breakdown")
+        lb_dict = raw_lb if isinstance(raw_lb, dict) else None
         system, user = SummaryPrompt.build(
             summary_date,
             base.total_active_usage_seconds,
@@ -275,6 +287,7 @@ def build_summary_with_optional_ai(
             analytics_engine,
             analytics=daily_analytics,
             memory_context=memory_context,
+            learning_breakdown=lb_dict,
         )
         try:
             if isinstance(provider, AIProviderManager):

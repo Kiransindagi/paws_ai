@@ -25,9 +25,12 @@ from paws_ai.intelligence.analytics.engine import (
     RollingHistory,
     analytics_from_summary_payload,
 )
+from paws_ai.intelligence.coaching import CoachReport, build_coach_report
+from paws_ai.intelligence.learning import LearningReport, LearningTracker
 from paws_ai.storage.database import ActivityStore
 
 if TYPE_CHECKING:
+    from paws_ai.intelligence.memory.models import RetrievedMemory
     from paws_ai.intelligence.memory.service import SemanticMemoryService
 
 InsightBasis = Literal["Measured", "Deterministic", "Memory", "AI"]
@@ -74,6 +77,13 @@ class TimelineEntry:
     duration_seconds: float
     confidence: float
     is_idle: bool
+    secondary_category: str | None = None
+    learning_mode: str | None = None
+    topic: str | None = None
+    source: str = "rules"
+    source_label: str = "Rule-based"
+    reason: str | None = None
+    evidence: str | None = None
 
 
 @dataclass(frozen=True)
@@ -124,6 +134,22 @@ class DashboardInsight:
     detail: str
     basis: InsightBasis
     tone: InsightTone = "neutral"
+    evidence_ref: str = ""
+
+
+def _source_label(source: str, is_idle: bool) -> str:
+    if is_idle:
+        return "Idle"
+    normalized = source.strip().lower()
+    if normalized == "local_model":
+        return "Local AI"
+    if normalized == "cloud_model":
+        return "Cloud AI"
+    if normalized == "context":
+        return "Context"
+    if normalized == "fallback":
+        return "Fallback"
+    return "Rule-based"
 
 
 _RECOMMENDATION_KEYS = (
@@ -247,6 +273,7 @@ class DashboardData:
     ) -> None:
         self._store = store
         self._analytics_engine = AnalyticsEngine(store)
+        self._learning_tracker = LearningTracker(store)
         self._memory_service = memory_service
 
     @property
@@ -280,6 +307,12 @@ class DashboardData:
             cat = normalize_stored_category(obs.activity_category)
             bucket = "idle" if obs.is_idle else classify_productivity(cat)
             app = obs.application.strip() or obs.process_name.strip() or "Unknown app"
+            src = obs.classification_source.strip() or "rules"
+            evidence_text = (
+                "; ".join(tok for tok in obs.classification_evidence if tok.strip())
+                if obs.classification_evidence
+                else None
+            )
             entries.append(
                 TimelineEntry(
                     time_str=obs.observed_at.astimezone().strftime("%H:%M"),
@@ -290,6 +323,13 @@ class DashboardData:
                     duration_seconds=max(0.0, float(obs.duration_seconds)),
                     confidence=max(0.0, min(1.0, float(obs.confidence))),
                     is_idle=bool(obs.is_idle),
+                    secondary_category=obs.secondary_category.strip() or None,
+                    learning_mode=obs.learning_mode.strip() or None,
+                    topic=obs.topic.strip() or None,
+                    source=src,
+                    source_label=_source_label(src, bool(obs.is_idle)),
+                    reason=obs.classification_reason.strip() or None,
+                    evidence=evidence_text,
                 )
             )
         return entries
@@ -435,103 +475,26 @@ class DashboardData:
             has_data=True,
         )
 
-    def build_insights(
+    def learning_report(self, day: date) -> LearningReport:
+        """Compute deterministic learning breakdown and weekly consistency for ``day``."""
+        return self._learning_tracker.daily_report(day)
+
+    def coach_report(
         self,
         snapshot: DashboardSnapshot,
         analytics: DailyAnalytics | None,
         trend: list[SevenDayPoint],
-    ) -> list[DashboardInsight]:
-        """Generate grounded insights with explicit Measured / Deterministic / AI tags."""
-        insights: list[DashboardInsight] = []
+        learning: LearningReport | None = None,
+    ) -> CoachReport:
+        """Generate a human-quality, evidence-grounded coaching report."""
         today = snapshot.today
         if today is None or today.active_seconds <= 0.0:
-            return insights
+            return CoachReport(has_data=False)
 
-        total_active = today.active_seconds
-        productive = today.productive_seconds
-        unproductive = today.unproductive_seconds
-        ratio = productive / total_active if total_active > 0 else 0.0
-
-        # Measured: top category share
-        non_zero = [(cat, secs) for cat, secs in today.category_seconds.items() if secs > 0]
-        if non_zero:
-            top_cat, top_secs = max(non_zero, key=lambda item: item[1])
-            pct = int(round((top_secs / total_active) * 100))
-            insights.append(
-                DashboardInsight(
-                    title=f"{category_label(top_cat)} led your active time ({pct}%)",
-                    detail=(
-                        f"{_format_short_duration(top_secs)} observed out of "
-                        f"{_format_short_duration(total_active)} active."
-                    ),
-                    basis="Measured",
-                    tone=(
-                        "positive" if classify_productivity(top_cat) == "productive" else "neutral"
-                    ),
-                )
-            )
-
-        # Deterministic: productive vs unproductive ratio
-        if productive > 0 and unproductive == 0:
-            insights.append(
-                DashboardInsight(
-                    title=f"{int(round(ratio * 100))}% of active time was productive",
-                    detail=(
-                        f"{_format_short_duration(productive)} productive with no "
-                        "unproductive sessions recorded today."
-                    ),
-                    basis="Deterministic",
-                    tone="positive",
-                )
-            )
-        elif unproductive > productive:
-            insights.append(
-                DashboardInsight(
-                    title="Unproductive time exceeded productive work",
-                    detail=(
-                        f"{_format_short_duration(unproductive)} unproductive vs "
-                        f"{_format_short_duration(productive)} productive today."
-                    ),
-                    basis="Deterministic",
-                    tone="attention",
-                )
-            )
-
-        # Deterministic: context switches
-        switches = (
-            analytics.total_context_switches
-            if analytics is not None
-            else today.context_switch_count
+        resolved_learning = (
+            learning if learning is not None else self.learning_report(today.summary_date)
         )
-        if switches >= 15:
-            insights.append(
-                DashboardInsight(
-                    title=f"High context switching ({switches} switches)",
-                    detail="Batching similar tasks may improve sustained focus continuity.",
-                    basis="Deterministic",
-                    tone="attention",
-                )
-            )
-
-        # Deterministic: multi-day trend comparison
-        populated_prev = [pt for pt in trend[:-1] if pt.has_data and pt.total_seconds > 0]
-        if populated_prev:
-            avg_prod = sum(pt.productive_seconds for pt in populated_prev) / len(populated_prev)
-            if avg_prod > 0 and productive >= avg_prod * 1.15:
-                insights.append(
-                    DashboardInsight(
-                        title="Productive time is ahead of your recent average",
-                        detail=(
-                            f"Today ({_format_short_duration(productive)}) vs "
-                            f"{_format_short_duration(avg_prod)} average across "
-                            f"{len(populated_prev)} tracked day(s)."
-                        ),
-                        basis="Deterministic",
-                        tone="positive",
-                    )
-                )
-
-        # Memory: optional historical context retrieved strictly when opt-in memory is enabled
+        memories: list[RetrievedMemory] = []
         if self._memory_service is not None and self._memory_service.is_enabled():
             top_cats = [
                 cat
@@ -549,36 +512,36 @@ class DashboardData:
                 )
             except Exception:
                 memories = []
-            for mem in memories:
-                kind = mem.record.memory_type.replace("_", " ")
-                insights.append(
-                    DashboardInsight(
-                        title=mem.record.abstract,
-                        detail=(
-                            f"Historical {kind} from {mem.record.memory_date.isoformat()} "
-                            f"({mem.retrieval_mode})."
-                        ),
-                        basis="Memory",
-                        tone="neutral",
-                    )
-                )
 
-        # AI: include actual stored recommendation when present
-        ai_status = today.ai_status
-        if ai_status == "generated":
-            for key in ("improvement_suggestions", "achievements", "priorities_for_tomorrow"):
-                items = today.recommendations.get(key) or []
-                if items:
-                    insights.append(
-                        DashboardInsight(
-                            title=items[0],
-                            detail=f"From stored AI summary ({today.model_name or 'local model'}).",
-                            basis="AI",
-                            tone="positive" if key == "achievements" else "neutral",
-                        )
-                    )
-                    break
+        return build_coach_report(
+            today,
+            analytics,
+            resolved_learning,
+            trend=trend,
+            memory_items=memories,
+        )
 
+    def build_insights(
+        self,
+        snapshot: DashboardSnapshot,
+        analytics: DailyAnalytics | None,
+        trend: list[SevenDayPoint],
+        learning: LearningReport | None = None,
+    ) -> list[DashboardInsight]:
+        """Generate grounded insights with explicit Measured / Deterministic / Memory / AI tags."""
+        report = self.coach_report(snapshot, analytics, trend, learning=learning)
+        if not report.has_data:
+            return []
+        insights: list[DashboardInsight] = [
+            DashboardInsight(
+                title=item.text,
+                detail=item.evidence_ref,
+                basis=item.basis,
+                tone=item.tone,
+                evidence_ref=item.evidence_ref,
+            )
+            for item in report.all_items()
+        ]
         return insights[:6]
 
     def monitored_dates(self, days_back: int = 60) -> set[date]:
