@@ -977,8 +977,7 @@ def classify_with_context(
                 category=ActivityCategory.ENTERTAINMENT,
                 confidence=0.62,
                 reason=(
-                    f"YouTube video title detected via {browser_src}; "
-                    "eligible for AI refinement."
+                    f"YouTube video title detected via {browser_src}; eligible for AI refinement."
                 ),
                 evidence=(f"domain:{yt_domain}", f"source:{browser_src}"),
                 source=ClassificationSource.RULES,
@@ -1533,10 +1532,7 @@ def classify_with_context(
         )
 
     # 18d. Maps & navigation
-    if (
-        signals.domain in {"maps.google.com", "openstreetmap.org"}
-        or _any_cue(combined, _MAPS_CUES)
-    ):
+    if signals.domain in {"maps.google.com", "openstreetmap.org"} or _any_cue(combined, _MAPS_CUES):
         site_name = _resolve_site_name(signals, "Maps")
         return ActivityClassification(
             category=ActivityCategory.BROWSING,

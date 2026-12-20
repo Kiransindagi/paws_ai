@@ -95,7 +95,7 @@ class PetSettingsDialog(QDialog):
     @staticmethod
     def _is_dark_system() -> bool:
         app = QApplication.instance()
-        if app is None:
+        if not isinstance(app, QApplication):
             return False
         style_hints = getattr(app, "styleHints", None)
         if callable(style_hints):

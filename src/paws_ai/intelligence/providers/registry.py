@@ -487,9 +487,7 @@ def test_provider_connection(
         )
 
     effective_timeout = (
-        max(timeout_seconds, 10.0)
-        if not provider.capabilities.local_execution
-        else timeout_seconds
+        max(timeout_seconds, 10.0) if not provider.capabilities.local_execution else timeout_seconds
     )
     health = manager.check_health(target_id, timeout_seconds=effective_timeout)
     if not health.available:

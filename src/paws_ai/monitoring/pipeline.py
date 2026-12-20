@@ -133,10 +133,11 @@ class ActivityPipeline:
                 self._scheduler.record_result(False, is_idle),
             )
 
+        active_window = window
         exclusion_reason = run_monitor_stage(
             logger,
             "privacy_exclusion",
-            lambda: self._exclusion_policy.exclusion_reason(window),
+            lambda: self._exclusion_policy.exclusion_reason(active_window),
             succeeds=lambda reason: reason is None,
             failure_category="excluded_window",
         )
@@ -244,7 +245,7 @@ class ActivityPipeline:
         frame = run_monitor_stage(
             logger,
             "capture",
-            lambda: self._capture.capture(window.bounds),
+            lambda: self._capture.capture(active_window.bounds),
             succeeds=lambda result: result is not None,
             failure_category="frame_unavailable",
         )

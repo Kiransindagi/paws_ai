@@ -15,6 +15,9 @@ from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import QSettings, Qt, Signal
+from PySide6.QtWidgets import QApplication, QWidget
+
 from paws_ai.core.windows_console import (
     apply_hidden_console_kwargs,
     suppress_windows_console_popups,
@@ -40,8 +43,6 @@ from paws_ai.pet.preferences_store import PetPreferencesStore
 from paws_ai.pet.rendering.renderer import PetModelView
 from paws_ai.pet.widget import PetWidget
 from paws_ai.storage.database import ActivityStore
-from PySide6.QtCore import QSettings, Qt, Signal
-from PySide6.QtWidgets import QApplication, QWidget
 
 
 class _UnloadedStubModelView(QWidget):

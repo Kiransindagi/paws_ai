@@ -21,6 +21,9 @@ from unittest.mock import MagicMock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import QObject, QSettings, Signal
+from PySide6.QtWidgets import QApplication
+
 from paws_ai.core.config import Settings
 from paws_ai.core.taxonomy import ActivityCategory
 from paws_ai.dashboard.data import DashboardData
@@ -49,8 +52,6 @@ from paws_ai.monitoring.privacy.settings import PrivacySettings, PrivacySettings
 from paws_ai.monitoring.scheduler import CaptureScheduler
 from paws_ai.monitoring.service import ActivityMonitoringController
 from paws_ai.storage.database import ActivityStore
-from PySide6.QtCore import QObject, QSettings, Signal
-from PySide6.QtWidgets import QApplication
 
 TODAY = date(2026, 12, 20)
 
@@ -786,9 +787,7 @@ class RealtimeActivityIntelligenceTests(unittest.TestCase):
             memory_probe=lambda: 10**12,
         )
         try:
-            ctrl._runtime_status = RuntimeStatus(
-                True, "test", (LocalModel("local:small", 1_000),)
-            )
+            ctrl._runtime_status = RuntimeStatus(True, "test", (LocalModel("local:small", 1_000),))
             fallback = ActivityClassification(
                 ActivityCategory.BROWSING,
                 0.62,

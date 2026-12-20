@@ -340,7 +340,7 @@ class SemanticMemoryTests(unittest.TestCase):
         self.assertIn("content_hash", upgraded.table_columns("memory_embeddings"))
         check = sqlite3.connect(legacy_path)
         try:
-            self.assertEqual(check.execute("PRAGMA user_version").fetchone()[0], 4)
+            self.assertEqual(check.execute("PRAGMA user_version").fetchone()[0], 5)
         finally:
             check.close()
 

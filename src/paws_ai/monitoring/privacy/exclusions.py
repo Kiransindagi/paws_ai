@@ -96,8 +96,7 @@ class ExclusionPolicy:
 
     def is_domain_excluded(self, domain: str) -> bool:
         return bool(
-            domain
-            and any(domain_matches(domain, pattern) for pattern in self._excluded_domains)
+            domain and any(domain_matches(domain, pattern) for pattern in self._excluded_domains)
         )
 
     def exclusion_reason(self, window: WindowContext) -> str | None:

@@ -28,10 +28,14 @@ _MAX_PATH_CHARS = 1024
 
 
 class _DetectedBrowserTab(Protocol):
-    domain: str
-    page_title: str
-    url: str
-    source: str
+    @property
+    def domain(self) -> str: ...
+    @property
+    def page_title(self) -> str: ...
+    @property
+    def url(self) -> str: ...
+    @property
+    def source(self) -> str: ...
 
 
 class BrowserContextDetectorProtocol(Protocol):

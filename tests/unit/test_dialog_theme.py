@@ -9,6 +9,8 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtWidgets import QApplication, QDialogButtonBox
+
 from paws_ai.dashboard.data import DashboardData
 from paws_ai.dashboard.themes import DARK_THEME, LIGHT_THEME, build_stylesheet
 from paws_ai.dashboard.window import DashboardWindow
@@ -18,7 +20,6 @@ from paws_ai.intelligence.settings_dialog import LocalAISettingsDialog
 from paws_ai.pet.preferences import PetPreferences
 from paws_ai.pet.settings_dialog import PetSettingsDialog
 from paws_ai.storage.database import ActivityStore
-from PySide6.QtWidgets import QApplication, QDialogButtonBox
 
 
 class DialogThemeTests(unittest.TestCase):
