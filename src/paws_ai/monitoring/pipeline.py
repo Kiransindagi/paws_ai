@@ -98,9 +98,7 @@ class ActivityPipeline:
         poll_started_at = time.perf_counter()
         monotonic_now = self._monotonic()
         elapsed = (
-            0.0
-            if self._last_poll_at is None
-            else max(0.0, monotonic_now - self._last_poll_at)
+            0.0 if self._last_poll_at is None else max(0.0, monotonic_now - self._last_poll_at)
         )
         self._last_poll_at = monotonic_now
         idle_seconds = max(
@@ -234,6 +232,7 @@ class ActivityPipeline:
                 ocr_started_at = time.perf_counter()
                 process_cancellable = getattr(type(self._ocr), "process_cancellable", None)
                 if callable(process_cancellable):
+
                     def ocr_call() -> OCRResult:
                         res: OCRResult = process_cancellable(
                             self._ocr,
@@ -242,8 +241,10 @@ class ActivityPipeline:
                         )
                         return res
                 else:
+
                     def ocr_call() -> OCRResult:
                         return self._ocr.process(frame)
+
                 ocr_result = run_monitor_stage(
                     logger,
                     "ocr",
@@ -310,8 +311,6 @@ class ActivityPipeline:
             is_idle=is_idle,
             screen_changed=screen_changed,
             ocr_suppressed_sensitive=(
-                ocr_result.suppressed_sensitive_content
-                if ocr_result is not None
-                else False
+                ocr_result.suppressed_sensitive_content if ocr_result is not None else False
             ),
         )

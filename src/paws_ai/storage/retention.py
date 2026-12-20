@@ -118,10 +118,7 @@ class RetentionManager:
                     False,
                     error_category=type(error).__name__,
                     observation_count=len(observations),
-                    processing_duration_ms=(
-                        perf_counter() - generation_started_at
-                    )
-                    * 1000,
+                    processing_duration_ms=(perf_counter() - generation_started_at) * 1000,
                 )
                 failures.append(summary_date)
                 continue
@@ -135,9 +132,7 @@ class RetentionManager:
                 memories_deleted=0,
             )
 
-        detail_rows_deleted = self._store.delete_expired_observations(
-            now - self._detail_retention
-        )
+        detail_rows_deleted = self._store.delete_expired_observations(now - self._detail_retention)
         summary_rows_deleted = self._store.delete_expired_summaries(now)
         memory_rows_deleted = self._store.delete_expired_memories(now)
         self._store.delete_expired_jobs(now - self._summary_retention)

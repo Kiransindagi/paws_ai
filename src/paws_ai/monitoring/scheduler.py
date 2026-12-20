@@ -12,10 +12,7 @@ class CaptureScheduler:
     ) -> None:
         if not math.isfinite(base_interval_seconds) or base_interval_seconds <= 0:
             raise ValueError("The base capture interval must be positive and finite.")
-        if (
-            not math.isfinite(max_interval_seconds)
-            or max_interval_seconds < base_interval_seconds
-        ):
+        if not math.isfinite(max_interval_seconds) or max_interval_seconds < base_interval_seconds:
             raise ValueError("The maximum interval must be at least the base interval.")
         if (
             not math.isfinite(idle_interval_seconds)

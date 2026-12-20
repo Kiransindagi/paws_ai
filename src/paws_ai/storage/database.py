@@ -475,9 +475,7 @@ class ActivityStore:
             ).fetchone()
 
         if oldest_observation is not None:
-            candidates.append(
-                datetime.fromisoformat(oldest_observation) + detail_retention
-            )
+            candidates.append(datetime.fromisoformat(oldest_observation) + detail_retention)
         if next_summary_expiry is not None:
             candidates.append(datetime.fromisoformat(next_summary_expiry))
         if next_memory_expiry is not None:
@@ -491,9 +489,7 @@ class ActivityStore:
     def observation_count(self) -> int:
         with self._connect(write=False) as connection:
             return int(
-                connection.execute(
-                    "SELECT COUNT(*) FROM activity_observations"
-                ).fetchone()[0]
+                connection.execute("SELECT COUNT(*) FROM activity_observations").fetchone()[0]
             )
 
     def get_summary(self, summary_date: date) -> dict[str, object] | None:
@@ -560,9 +556,7 @@ class ActivityStore:
         if table_name not in {"activity_observations", "daily_summaries", "memory_embeddings"}:
             raise ValueError(f"Unknown activity table: {table_name}")
         with self._connect(write=False) as connection:
-            rows = connection.execute(
-                f"PRAGMA table_info({table_name})"
-            ).fetchall()
+            rows = connection.execute(f"PRAGMA table_info({table_name})").fetchall()
         return {row["name"] for row in rows}
 
     @contextmanager

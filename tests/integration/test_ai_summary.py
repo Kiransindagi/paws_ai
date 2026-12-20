@@ -31,9 +31,7 @@ def _observation(title: str, category: str, idle: bool = False) -> ActivityObser
 
 class SummaryPromptPrivacyTests(unittest.TestCase):
     def test_prompt_contains_only_aggregate_numbers_and_categories(self) -> None:
-        system, user = SummaryPrompt.build(
-            date(2026, 12, 15), 600.0, 60.0, {"coding": 600.0}
-        )
+        system, user = SummaryPrompt.build(date(2026, 12, 15), 600.0, 60.0, {"coding": 600.0})
         combined = system + user
         self.assertNotIn("SECRET OCR TEXT", combined)
         self.assertNotIn("app.exe", combined)
@@ -140,7 +138,6 @@ class LiveOllamaSummaryTests(unittest.TestCase):
         self.assertEqual(summary.payload["ai_summary_status"], "generated")
         for key in RECOMMENDATION_KEYS:
             self.assertIsInstance(summary.payload[key], list)
-
 
 
 if __name__ == "__main__":

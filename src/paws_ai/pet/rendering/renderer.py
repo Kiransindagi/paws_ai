@@ -151,12 +151,9 @@ class PetModelView(QWebEngineView):
             self._send_pose()
 
     def _send_pose(self) -> None:
-        pose = json.dumps(
-            (*self._latest_pose, self._latest_behavior, self._latest_look_x)
-        )
+        pose = json.dumps((*self._latest_pose, self._latest_behavior, self._latest_look_x))
         self.page().runJavaScript(
-            "if (typeof window.setPetPose === 'function') "
-            f"window.setPetPose({pose});"
+            f"if (typeof window.setPetPose === 'function') window.setPetPose({pose});"
         )
 
     def set_animation_enabled(self, enabled: bool) -> None:
@@ -217,8 +214,7 @@ class PetModelView(QWebEngineView):
         self.set_animation_enabled(False)
         if self._page_loaded:
             self.page().runJavaScript(
-                "if (typeof window.pawsShutdown === 'function') "
-                "window.pawsShutdown();"
+                "if (typeof window.pawsShutdown === 'function') window.pawsShutdown();"
             )
         self._server_stopped = True
         self._status_timer.stop()
@@ -233,10 +229,7 @@ class PetModelView(QWebEngineView):
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
-        if (
-            event.buttons() & Qt.MouseButton.LeftButton
-            and self.parentWidget() is not None
-        ):
+        if event.buttons() & Qt.MouseButton.LeftButton and self.parentWidget() is not None:
             self.parentWidget().mouseMoveEvent(event)
             return
         super().mouseMoveEvent(event)

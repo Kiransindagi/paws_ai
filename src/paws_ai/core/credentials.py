@@ -72,9 +72,7 @@ def mask_credential(value: str | None) -> str:
 def _build_win32_backend() -> _CredentialBackend:
     """Create a ctypes-backed Windows Credential Manager backend."""
     if sys.platform != "win32":
-        raise CredentialStoreError(
-            "Windows Credential Manager is only available on Windows."
-        )
+        raise CredentialStoreError("Windows Credential Manager is only available on Windows.")
     try:
         import ctypes
         from ctypes import wintypes
@@ -147,9 +145,7 @@ def _build_win32_backend() -> _CredentialBackend:
                 err = int(kernel32.GetLastError())
                 if err == ERROR_NOT_FOUND:
                     return None
-                raise CredentialStoreError(
-                    f"Windows Credential Manager read failed (error {err})."
-                )
+                raise CredentialStoreError(f"Windows Credential Manager read failed (error {err}).")
             try:
                 cred = cred_ptr.contents
                 blob_size = int(cred.CredentialBlobSize)

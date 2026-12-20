@@ -453,9 +453,7 @@ class DashboardData:
         ratio = productive / total_active if total_active > 0 else 0.0
 
         # Measured: top category share
-        non_zero = [
-            (cat, secs) for cat, secs in today.category_seconds.items() if secs > 0
-        ]
+        non_zero = [(cat, secs) for cat, secs in today.category_seconds.items() if secs > 0]
         if non_zero:
             top_cat, top_secs = max(non_zero, key=lambda item: item[1])
             pct = int(round((top_secs / total_active) * 100))
@@ -468,9 +466,7 @@ class DashboardData:
                     ),
                     basis="Measured",
                     tone=(
-                        "positive"
-                        if classify_productivity(top_cat) == "productive"
-                        else "neutral"
+                        "positive" if classify_productivity(top_cat) == "productive" else "neutral"
                     ),
                 )
             )
@@ -539,13 +535,11 @@ class DashboardData:
         if self._memory_service is not None and self._memory_service.is_enabled():
             top_cats = [
                 cat
-                for cat, _sec in sorted(
-                    today.category_seconds.items(), key=lambda item: -item[1]
-                )[:3]
+                for cat, _sec in sorted(today.category_seconds.items(), key=lambda item: -item[1])[
+                    :3
+                ]
             ]
-            query_text = (
-                "productivity focus distraction " + " ".join(top_cats)
-            ).strip()
+            query_text = ("productivity focus distraction " + " ".join(top_cats)).strip()
             try:
                 memories = self._memory_service.retrieve(
                     query_text,
@@ -615,9 +609,7 @@ class DashboardData:
         else:
             live_analytics = self._analytics_engine.get_today_analytics(today)
             today_snapshot = (
-                _snapshot_from_analytics(live_analytics)
-                if live_analytics is not None
-                else None
+                _snapshot_from_analytics(live_analytics) if live_analytics is not None else None
             )
         recent: list[DaySnapshot] = []
         for summary_date in self._store.list_summary_dates(history_days):

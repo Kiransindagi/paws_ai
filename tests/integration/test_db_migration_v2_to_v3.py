@@ -226,9 +226,7 @@ class DatabaseMigrationV2ToV3Tests(unittest.TestCase):
         bconn = sqlite3.connect(backup_path)
         try:
             self.assertEqual(bconn.execute("PRAGMA user_version").fetchone()[0], 2)
-            self.assertEqual(
-                bconn.execute("SELECT COUNT(*) FROM daily_summaries").fetchone()[0], 1
-            )
+            self.assertEqual(bconn.execute("SELECT COUNT(*) FROM daily_summaries").fetchone()[0], 1)
         finally:
             bconn.close()
 

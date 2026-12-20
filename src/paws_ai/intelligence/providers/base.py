@@ -174,11 +174,7 @@ class AIRequest:
             or self.max_output_tokens <= 0
         ):
             raise ValueError("AIRequest.max_output_tokens must be a positive integer.")
-        if (
-            isinstance(self.num_ctx, bool)
-            or not isinstance(self.num_ctx, int)
-            or self.num_ctx <= 0
-        ):
+        if isinstance(self.num_ctx, bool) or not isinstance(self.num_ctx, int) or self.num_ctx <= 0:
             raise ValueError("AIRequest.num_ctx must be a positive integer.")
         if (
             isinstance(self.timeout_seconds, bool)

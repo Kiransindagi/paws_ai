@@ -68,6 +68,7 @@ class TimelineResult:
 @dataclass(frozen=True)
 class CategoryTrendResult:
     """Result of category trend computation."""
+
     trend: list[tuple[date, float]]
     category: str
 
@@ -75,18 +76,21 @@ class CategoryTrendResult:
 @dataclass(frozen=True)
 class ProductivityTrendResult:
     """Result of productivity trend computation."""
+
     trend: list[tuple[date, float]]
 
 
 @dataclass(frozen=True)
 class RollingHistoryResult:
     """Result of rolling history computation."""
+
     history: RollingHistory
     end_date: date
 
 
 class WorkerSignals(QObject):
     """Signals for worker completion."""
+
     snapshot_ready = Signal(object)  # SnapshotResult
     analytics_ready = Signal(object)  # AnalyticsResult
     timeline_ready = Signal(object)  # TimelineResult

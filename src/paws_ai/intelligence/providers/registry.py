@@ -386,16 +386,14 @@ def test_provider_connection(
 ) -> ProviderStatusReport:
     """Run privacy-aware diagnostics and return a normalized UI status report."""
     target_id = (
-        manager.policy.primary_provider_id if provider_id is None else provider_id
-    ).strip().lower()
+        (manager.policy.primary_provider_id if provider_id is None else provider_id).strip().lower()
+    )
     if not target_id or manager.get_provider(target_id) is None:
         return ProviderStatusReport(
             provider_id=target_id,
             status="no_provider",
             headline="No provider configured",
-            detail=(
-                f"Provider '{target_id or 'none'}' is not registered."
-            ),
+            detail=(f"Provider '{target_id or 'none'}' is not registered."),
         )
     try:
         provider = manager.validate_provider_access(target_id)
@@ -424,9 +422,7 @@ def test_provider_connection(
     health = manager.check_health(target_id, timeout_seconds=timeout_seconds)
     if not health.available:
         err_lower = health.error.lower()
-        if any(
-            token in err_lower for token in ("auth", "credential", "401", "403")
-        ):
+        if any(token in err_lower for token in ("auth", "credential", "401", "403")):
             status: ConnectionStatusCode = "auth_failed"
             headline = "Authentication failed"
         elif "blocked" in err_lower or "consent" in err_lower or "local-only" in err_lower:
@@ -477,10 +473,7 @@ def test_provider_connection(
         provider_id=target_id,
         status="connected",
         headline="Connected",
-        detail=(
-            f"Connected to '{target_id}'{version_text} "
-            f"({model_count} model(s) available)."
-        ),
+        detail=(f"Connected to '{target_id}'{version_text} ({model_count} model(s) available)."),
         models=health.models,
         latency_ms=health.latency_ms,
     )

@@ -143,14 +143,10 @@ class PillBarTrendChart(_ChartBase):
                     painter.drawRect(unprod_rect)
                     painter.restore()
 
-                val_color = (
-                    self._palette.text_primary if is_peak else self._palette.text_secondary
-                )
+                val_color = self._palette.text_primary if is_peak else self._palette.text_secondary
                 val_weight = QFont.Weight.Bold if is_peak else QFont.Weight.Normal
                 val_text = (
-                    _format_compact(pt.total_seconds)
-                    if slot < 44.0
-                    else _format(pt.total_seconds)
+                    _format_compact(pt.total_seconds) if slot < 44.0 else _format(pt.total_seconds)
                 )
                 val_font_size = 7 if slot < 44.0 else 8
                 painter.setPen(QColor(val_color))
@@ -327,9 +323,7 @@ class DailyUsageChart(_ChartBase):
         for index, (label, seconds) in enumerate(self._days):
             cx = rect.left() + slot * (index + 0.5)
             height = (
-                max(16.0, (rect.height() - 6.0) * (seconds / top_value))
-                if top_value > 0
-                else 16.0
+                max(16.0, (rect.height() - 6.0) * (seconds / top_value)) if top_value > 0 else 16.0
             )
             bar_rect = QRectF(cx - bar_width / 2.0, rect.bottom() - height, bar_width, height)
 

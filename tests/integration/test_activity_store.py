@@ -30,9 +30,7 @@ class ActivityStoreTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp_directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp_directory.cleanup)
-        self.store = ActivityStore(
-            Path(self.temp_directory.name) / "activity.sqlite3"
-        )
+        self.store = ActivityStore(Path(self.temp_directory.name) / "activity.sqlite3")
         self.store.initialize()
 
     def test_round_trips_observations_without_screenshot_columns(self) -> None:
@@ -73,9 +71,7 @@ class ActivityStoreTests(unittest.TestCase):
         self.assertEqual(self.store.observation_count(), 0)
 
     def test_schema_upgrade_adds_ocr_confidence_column(self) -> None:
-        legacy_store = ActivityStore(
-            Path(self.temp_directory.name) / "legacy.sqlite3"
-        )
+        legacy_store = ActivityStore(Path(self.temp_directory.name) / "legacy.sqlite3")
         old_columns = """
             CREATE TABLE activity_observations (
                 id INTEGER PRIMARY KEY,
@@ -173,10 +169,13 @@ class ActivityStoreTests(unittest.TestCase):
         manager = RetentionManager(self.store, fail_summary)
         manager.recover_unfinished_jobs(now)
 
-        with self.assertLogs(
-            "paws_ai.storage.retention",
-            level="WARNING",
-        ) as captured, self.assertRaises(SummaryGenerationError):
+        with (
+            self.assertLogs(
+                "paws_ai.storage.retention",
+                level="WARNING",
+            ) as captured,
+            self.assertRaises(SummaryGenerationError),
+        ):
             manager.run(now)
 
         log_output = "\n".join(captured.output)
@@ -186,9 +185,7 @@ class ActivityStoreTests(unittest.TestCase):
         self.assertNotIn("local summary unavailable", log_output)
         self.assertEqual(self.store.observation_count(), 1)
         self.assertFalse(
-            self.store.has_daily_summary(
-                old_observation.observed_at.astimezone().date()
-            )
+            self.store.has_daily_summary(old_observation.observed_at.astimezone().date())
         )
 
     def test_summary_expires_at_exactly_forty_days_after_generation(self) -> None:

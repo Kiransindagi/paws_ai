@@ -48,9 +48,7 @@ DEFAULT_LLAMACPP_BASE_URL = "http://127.0.0.1:8080/v1"
 DEFAULT_CUSTOM_OPENAI_BASE_URL = "http://127.0.0.1:8000/v1"
 
 
-_BARE_HOST_PORT_RE = re.compile(
-    r"^(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+)(:\d+)?(/.*)?$"
-)
+_BARE_HOST_PORT_RE = re.compile(r"^(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+)(:\d+)?(/.*)?$")
 
 
 def _parse_endpoint(
@@ -272,11 +270,7 @@ class OpenAICompatibleProvider:
 
     def check_health(self, *, timeout_seconds: float | None = None) -> ProviderHealth:
         started = time.perf_counter()
-        timeout = (
-            self._availability_timeout_seconds
-            if timeout_seconds is None
-            else timeout_seconds
-        )
+        timeout = self._availability_timeout_seconds if timeout_seconds is None else timeout_seconds
         if not self._capabilities.model_inventory:
             return ProviderHealth(
                 provider_id=self._provider_id,
@@ -310,11 +304,7 @@ class OpenAICompatibleProvider:
                 f"Provider '{self._provider_id}' does not support model inventory.",
                 provider_id=self._provider_id,
             )
-        timeout = (
-            self._availability_timeout_seconds
-            if timeout_seconds is None
-            else timeout_seconds
-        )
+        timeout = self._availability_timeout_seconds if timeout_seconds is None else timeout_seconds
         payload = self._request_json(
             "GET",
             _join_api_path(self._base_path, "/models"),
@@ -477,9 +467,7 @@ class OpenAICompatibleProvider:
                 ) from error
             index_raw = row.get("index", pos)
             index = (
-                index_raw
-                if isinstance(index_raw, int) and not isinstance(index_raw, bool)
-                else pos
+                index_raw if isinstance(index_raw, int) and not isinstance(index_raw, bool) else pos
             )
             indexed.append((index, vector))
         indexed.sort(key=lambda item: item[0])
@@ -517,9 +505,7 @@ class OpenAICompatibleProvider:
     ) -> dict[str, object]:
         api_key = self._resolve_api_key()
         body = (
-            json.dumps(payload, ensure_ascii=False).encode("utf-8")
-            if payload is not None
-            else None
+            json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else None
         )
         connection = self._create_connection(timeout)
         with self._connection_lock:

@@ -30,14 +30,10 @@ class PetPreferencesTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "pet-settings.ini"
-            first = PetPreferencesStore(
-                QSettings(str(path), QSettings.Format.IniFormat)
-            )
+            first = PetPreferencesStore(QSettings(str(path), QSettings.Format.IniFormat))
             first.save(preferences)
 
-            second = PetPreferencesStore(
-                QSettings(str(path), QSettings.Format.IniFormat)
-            )
+            second = PetPreferencesStore(QSettings(str(path), QSettings.Format.IniFormat))
 
             self.assertEqual(second.load(), preferences)
 
@@ -47,9 +43,7 @@ class PetPreferencesTests(unittest.TestCase):
 
     def test_settings_dialog_round_trips_user_choices(self) -> None:
         dialog = PetSettingsDialog(PetPreferences())
-        dialog.personality.setCurrentIndex(
-            dialog.personality.findData(Personality.CALM)
-        )
+        dialog.personality.setCurrentIndex(dialog.personality.findData(Personality.CALM))
         dialog.autonomous_behavior.setChecked(False)
         dialog.cursor_interaction.setChecked(False)
         dialog.animation_frequency.setValue(25)

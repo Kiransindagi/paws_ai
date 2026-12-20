@@ -66,8 +66,7 @@ class LocalAISettings:
         if not isinstance(self.provider_id, str) or not self.provider_id.strip():
             raise ValueError("provider_id cannot be empty.")
         if self.fallback_provider_id is not None and (
-            not isinstance(self.fallback_provider_id, str)
-            or not self.fallback_provider_id.strip()
+            not isinstance(self.fallback_provider_id, str) or not self.fallback_provider_id.strip()
         ):
             raise ValueError("fallback_provider_id must be None or a non-empty string.")
         if not isinstance(self.fallback_model_name, str):
@@ -84,9 +83,7 @@ class LocalAISettings:
         if type(self.inference_interval_seconds) is not int or not (
             15 <= self.inference_interval_seconds <= 600
         ):
-            raise ValueError(
-                "inference_interval_seconds must be an integer from 15 to 600."
-            )
+            raise ValueError("inference_interval_seconds must be an integer from 15 to 600.")
         if (
             not math.isfinite(self.confidence_threshold)
             or not 0.5 <= self.confidence_threshold <= 0.95
@@ -101,9 +98,7 @@ class LocalAISettings:
             primary_provider_id=self.provider_id.strip().lower(),
             primary_model=self.model_name.strip(),
             fallback_provider_id=(
-                self.fallback_provider_id.strip().lower()
-                if self.fallback_provider_id
-                else None
+                self.fallback_provider_id.strip().lower() if self.fallback_provider_id else None
             ),
             fallback_model=self.fallback_model_name.strip(),
             allow_local_to_cloud_fallback=self.allow_local_to_cloud_fallback,

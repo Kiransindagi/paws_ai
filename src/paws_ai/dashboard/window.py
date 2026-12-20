@@ -285,16 +285,12 @@ class DashboardWindow(QMainWindow):
     def _connect_services(self) -> None:
         if self._intelligence is not None:
             self._intelligence.runtime_status_changed.connect(self._on_runtime_status)
-            classification_completed = getattr(
-                self._intelligence, "classification_completed", None
-            )
+            classification_completed = getattr(self._intelligence, "classification_completed", None)
             if classification_completed is not None and hasattr(
                 classification_completed, "connect"
             ):
                 classification_completed.connect(self._on_activity_updated)
-            inference_status_changed = getattr(
-                self._intelligence, "inference_status_changed", None
-            )
+            inference_status_changed = getattr(self._intelligence, "inference_status_changed", None)
             if inference_status_changed is not None and hasattr(
                 inference_status_changed, "connect"
             ):
@@ -552,9 +548,7 @@ class DashboardWindow(QMainWindow):
         if rt is None or not getattr(rt, "available", False):
             self._diag_ai_runtime.setText("AI runtime: unavailable")
         else:
-            self._diag_ai_runtime.setText(
-                f"AI runtime: available ({getattr(rt, 'version', '')})"
-            )
+            self._diag_ai_runtime.setText(f"AI runtime: available ({getattr(rt, 'version', '')})")
 
     # ─── Service Slots ───
 
@@ -733,9 +727,7 @@ class DashboardWindow(QMainWindow):
         try:
             self._intelligence_store.save(updated)
         except OSError:
-            self._memory_page.sem_action_status.setText(
-                "Could not save semantic memory setting."
-            )
+            self._memory_page.sem_action_status.setText("Could not save semantic memory setting.")
             return
         if self._intelligence is not None:
             self._intelligence.update_preferences(updated)
@@ -769,9 +761,7 @@ class DashboardWindow(QMainWindow):
             self._memory_page.sem_action_status.setText("Clear cancelled.")
             return
         removed = self._memory_service.clear_all_memories()
-        self._memory_page.sem_action_status.setText(
-            f"Cleared {removed} semantic memory record(s)."
-        )
+        self._memory_page.sem_action_status.setText(f"Cleared {removed} semantic memory record(s).")
         self._load_sync(self._selected_date)
 
     def _delete_all_data(self) -> None:

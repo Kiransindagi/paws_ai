@@ -165,18 +165,14 @@ class LocalAISettingsDialog(QDialog):
             "Use locally extracted OCR text",
             self,
         )
-        self.ocr_classification.setChecked(
-            preferences.ocr_classification_enabled
-        )
+        self.ocr_classification.setChecked(preferences.ocr_classification_enabled)
         form.addRow("OCR-based classification", self.ocr_classification)
 
         self.activity_insights = QCheckBox(
             "Calculate in-memory activity insights",
             self,
         )
-        self.activity_insights.setChecked(
-            preferences.activity_insights_enabled
-        )
+        self.activity_insights.setChecked(preferences.activity_insights_enabled)
         form.addRow("Activity insights", self.activity_insights)
 
         test_row = QHBoxLayout()
@@ -189,9 +185,7 @@ class LocalAISettingsDialog(QDialog):
 
         self.runtime_status = QLabel(self)
         self.runtime_status.setWordWrap(True)
-        self.runtime_status.setTextInteractionFlags(
-            Qt.TextInteractionFlag.TextSelectableByMouse
-        )
+        self.runtime_status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
 
         privacy_note = QLabel(
             "Monitoring must also be enabled separately. Screenshots are never "
@@ -204,8 +198,7 @@ class LocalAISettingsDialog(QDialog):
         privacy_note.setWordWrap(True)
 
         buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Save
-            | QDialogButtonBox.StandardButton.Cancel,
+            QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel,
             parent=self,
         )
         buttons.accepted.connect(self.accept)

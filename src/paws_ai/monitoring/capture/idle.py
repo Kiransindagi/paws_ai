@@ -13,9 +13,7 @@ class WindowsIdleDetector:
             try:
                 import win32api
             except ImportError as error:
-                raise RuntimeError(
-                    "Idle detection requires PyWin32 on Windows."
-                ) from error
+                raise RuntimeError("Idle detection requires PyWin32 on Windows.") from error
             last_input_provider = last_input_provider or win32api.GetLastInputInfo
             tick_count_provider = tick_count_provider or win32api.GetTickCount
         self._last_input_provider = last_input_provider

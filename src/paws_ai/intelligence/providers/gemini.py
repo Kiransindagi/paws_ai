@@ -204,11 +204,7 @@ class GeminiProvider:
 
     def check_health(self, *, timeout_seconds: float | None = None) -> ProviderHealth:
         started = time.perf_counter()
-        timeout = (
-            self._availability_timeout_seconds
-            if timeout_seconds is None
-            else timeout_seconds
-        )
+        timeout = self._availability_timeout_seconds if timeout_seconds is None else timeout_seconds
         try:
             models = self.list_models(timeout_seconds=timeout)
         except AIProviderError as error:
@@ -228,11 +224,7 @@ class GeminiProvider:
         )
 
     def list_models(self, *, timeout_seconds: float | None = None) -> tuple[ModelInfo, ...]:
-        timeout = (
-            self._availability_timeout_seconds
-            if timeout_seconds is None
-            else timeout_seconds
-        )
+        timeout = self._availability_timeout_seconds if timeout_seconds is None else timeout_seconds
         payload = self._request_json(
             "GET",
             f"{self._base_path}/models",
@@ -321,9 +313,7 @@ class GeminiProvider:
             raise
 
         text = _extract_candidate_text(response)
-        parsed_json = (
-            _extract_json_object(text) if request.response_format == "json" else None
-        )
+        parsed_json = _extract_json_object(text) if request.response_format == "json" else None
         return AIResponse(
             text=text,
             parsed_json=parsed_json,
@@ -421,9 +411,7 @@ class GeminiProvider:
     ) -> dict[str, object]:
         api_key = self._resolve_api_key()
         body = (
-            json.dumps(payload, ensure_ascii=False).encode("utf-8")
-            if payload is not None
-            else None
+            json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else None
         )
         connection = self._create_connection(timeout)
         with self._connection_lock:

@@ -113,9 +113,7 @@ class MonitoringControllerTests(unittest.TestCase):
                 raise AssertionError("Monitoring must remain off by default.")
 
             controller = ActivityMonitoringController(
-                Settings(
-                    activity_database_path=Path(directory) / "activity.sqlite3"
-                ),
+                Settings(activity_database_path=Path(directory) / "activity.sqlite3"),
                 pipeline_factory=create_pipeline,
             )
             controller.start_background()

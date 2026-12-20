@@ -543,8 +543,10 @@ class ProductivityPipelineTests(unittest.TestCase):
                     time.sleep(0.55)
                     self.assertTrue(
                         self._pump_until(
-                            lambda: not window._worker_manager.is_refreshing
-                            and window._act_timeline.rowCount() == 1
+                            lambda: (
+                                not window._worker_manager.is_refreshing
+                                and window._act_timeline.rowCount() == 1
+                            )
                         )
                     )
 
@@ -740,10 +742,12 @@ class ProductivityPipelineTests(unittest.TestCase):
                 # Wait for real flow: capture -> spawn OCR -> DB -> classify -> dashboard
                 self.assertTrue(
                     self._pump_until(
-                        lambda: store.observation_count() >= 1
-                        and any(
-                            o.activity_category == "coding"
-                            for o in store.observations_for_date(today)
+                        lambda: (
+                            store.observation_count() >= 1
+                            and any(
+                                o.activity_category == "coding"
+                                for o in store.observations_for_date(today)
+                            )
                         ),
                         timeout=12.0,
                     )
@@ -751,11 +755,13 @@ class ProductivityPipelineTests(unittest.TestCase):
                 time.sleep(0.55)
                 self.assertTrue(
                     self._pump_until(
-                        lambda: window._act_timeline.rowCount() >= 1
-                        and window._snapshot is not None
-                        and window._snapshot.today is not None
-                        and window._snapshot.today.source == "live"
-                        and window._snapshot.today.productive_seconds > 0,
+                        lambda: (
+                            window._act_timeline.rowCount() >= 1
+                            and window._snapshot is not None
+                            and window._snapshot.today is not None
+                            and window._snapshot.today.source == "live"
+                            and window._snapshot.today.productive_seconds > 0
+                        ),
                         timeout=8.0,
                     ),
                     msg=(

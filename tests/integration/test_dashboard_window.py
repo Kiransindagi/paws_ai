@@ -113,9 +113,7 @@ class DashboardWindowTests(unittest.TestCase):
         window.close()
 
     def test_stored_ai_summary_appears_in_ai_insights(self) -> None:
-        payload_summary = build_daily_summary(
-            TODAY, [], datetime(2026, 12, 16, 23, 0, tzinfo=UTC)
-        )
+        payload_summary = build_daily_summary(TODAY, [], datetime(2026, 12, 16, 23, 0, tzinfo=UTC))
         self.store.commit_daily_summary(
             type(payload_summary)(
                 summary_date=payload_summary.summary_date,
@@ -162,7 +160,9 @@ class DashboardWindowTests(unittest.TestCase):
                     summary.payload,
                     total_active_computer_usage_seconds=5400.0,
                     category_durations_seconds={
-                        "coding": 3600.0, "research": 1800.0, "idle-gap": 0.0,
+                        "coding": 3600.0,
+                        "research": 1800.0,
+                        "idle-gap": 0.0,
                     },
                 ),
             )
@@ -177,9 +177,7 @@ class DashboardWindowTests(unittest.TestCase):
         window.close()
 
     def _seed_summary(self) -> None:
-        summary = build_daily_summary(
-            TODAY, [], datetime(2026, 12, 16, 23, 0, tzinfo=UTC)
-        )
+        summary = build_daily_summary(TODAY, [], datetime(2026, 12, 16, 23, 0, tzinfo=UTC))
         self.store.commit_daily_summary(summary)
 
 

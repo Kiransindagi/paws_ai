@@ -54,8 +54,7 @@ def unpack_embedding(blob: bytes | None, expected_dim: int) -> np.ndarray | None
 def resolve_embedding_target(preferences: LocalAISettings) -> tuple[str, str]:
     """Return ``(provider_id, model_name)`` without mutating privacy preferences."""
     provider_id = (
-        preferences.embedding_provider_id.strip().lower()
-        or preferences.provider_id.strip().lower()
+        preferences.embedding_provider_id.strip().lower() or preferences.provider_id.strip().lower()
     )
     model_name = preferences.embedding_model_name.strip() or DEFAULT_EMBEDDING_MODELS.get(
         provider_id, ""

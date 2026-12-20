@@ -42,8 +42,7 @@ def _validate_record_shape(record: MemoryRecord) -> tuple[bytes | None, int]:
     blob, dim = pack_embedding(record.embedding)
     if record.embedding_dimension not in (0, dim):
         raise DimensionMismatchError(
-            f"Vector length {dim} does not match embedding_dimension "
-            f"{record.embedding_dimension}."
+            f"Vector length {dim} does not match embedding_dimension {record.embedding_dimension}."
         )
     return blob, dim
 

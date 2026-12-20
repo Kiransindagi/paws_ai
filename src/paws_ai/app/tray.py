@@ -59,9 +59,7 @@ class PetTray:
             "Local AI settings...",
             intelligence_settings_callback or (lambda: None),
         )
-        self.intelligence_settings_action.setEnabled(
-            intelligence_settings_callback is not None
-        )
+        self.intelligence_settings_action.setEnabled(intelligence_settings_callback is not None)
         self.menu.addSeparator()
         self.monitoring_action = self.menu.addAction("Enable local monitoring")
         self.monitoring_action.setCheckable(True)
@@ -69,6 +67,7 @@ class PetTray:
         self.monitoring_action.setEnabled(monitoring_callback is not None)
         connected = False
         if monitoring_callback is not None:
+
             def _on_monitoring_toggled(checked: bool) -> None:
                 logger.info(
                     "tray monitoring_action toggled checked=%s",
@@ -121,9 +120,7 @@ class PetTray:
 
     def set_movement_enabled(self, enabled: bool) -> None:
         self.movement_action.blockSignals(True)
-        self.movement_action.setChecked(
-            self.movement_action.isEnabled() and not enabled
-        )
+        self.movement_action.setChecked(self.movement_action.isEnabled() and not enabled)
         self.movement_action.blockSignals(False)
 
     def show_monitoring_error(self, message: str) -> None:
@@ -149,8 +146,5 @@ class PetTray:
         logger.info("tray icon_activated reason=%s", reason_name)
         if reason == QSystemTrayIcon.ActivationReason.Trigger:
             self._toggle_callback()
-        elif (
-            reason == QSystemTrayIcon.ActivationReason.Context
-            and not self.menu.isVisible()
-        ):
+        elif reason == QSystemTrayIcon.ActivationReason.Context and not self.menu.isVisible():
             self.menu.popup(QCursor.pos())

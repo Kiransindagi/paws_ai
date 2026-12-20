@@ -125,9 +125,7 @@ class InferenceResponse:
     latency_seconds: float
 
 
-_BARE_HOST_PORT_RE = re.compile(
-    r"^(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+)(:\d+)?(/.*)?$"
-)
+_BARE_HOST_PORT_RE = re.compile(r"^(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+)(:\d+)?(/.*)?$")
 
 
 def normalize_http_base_url(base_url: str) -> str:
@@ -154,9 +152,7 @@ def _extract_token_usage(payload: Mapping[str, object]) -> TokenUsage:
     prompt_raw = payload.get("prompt_eval_count")
     completion_raw = payload.get("eval_count")
     prompt = (
-        prompt_raw
-        if isinstance(prompt_raw, int) and not isinstance(prompt_raw, bool)
-        else None
+        prompt_raw if isinstance(prompt_raw, int) and not isinstance(prompt_raw, bool) else None
     )
     completion = (
         completion_raw
@@ -218,11 +214,7 @@ class OllamaProvider:
 
     def check_health(self, *, timeout_seconds: float | None = None) -> ProviderHealth:
         started = time.perf_counter()
-        timeout = (
-            self._availability_timeout_seconds
-            if timeout_seconds is None
-            else timeout_seconds
-        )
+        timeout = self._availability_timeout_seconds if timeout_seconds is None else timeout_seconds
         status = self.check_runtime(timeout_seconds=timeout)
         latency_ms = max(0.0, (time.perf_counter() - started) * 1000.0)
         models = tuple(
@@ -245,11 +237,7 @@ class OllamaProvider:
         )
 
     def list_models(self, *, timeout_seconds: float | None = None) -> tuple[ModelInfo, ...]:
-        timeout = (
-            self._availability_timeout_seconds
-            if timeout_seconds is None
-            else timeout_seconds
-        )
+        timeout = self._availability_timeout_seconds if timeout_seconds is None else timeout_seconds
         tags_payload = self._request_json("GET", "/api/tags", timeout=timeout)
         model_rows = tags_payload.get("models", [])
         if not isinstance(model_rows, list):
@@ -267,11 +255,7 @@ class OllamaProvider:
         )
 
     def check_runtime(self, *, timeout_seconds: float | None = None) -> RuntimeStatus:
-        timeout = (
-            self._availability_timeout_seconds
-            if timeout_seconds is None
-            else timeout_seconds
-        )
+        timeout = self._availability_timeout_seconds if timeout_seconds is None else timeout_seconds
         try:
             version_payload = self._request_json("GET", "/api/version", timeout=timeout)
             tags_payload = self._request_json("GET", "/api/tags", timeout=timeout)
@@ -289,9 +273,7 @@ class OllamaProvider:
                 available=True,
                 version=version,
                 models=tuple(self._parse_model(row) for row in model_rows),
-                loaded_models=tuple(
-                    self._parse_loaded_model(row) for row in loaded_rows
-                ),
+                loaded_models=tuple(self._parse_loaded_model(row) for row in loaded_rows),
             )
         except LocalAIError as error:
             return RuntimeStatus(available=False, error=str(error))
@@ -440,9 +422,7 @@ class OllamaProvider:
         request_guard: Callable[[], bool] | None = None,
     ) -> dict[str, object]:
         body = (
-            json.dumps(payload, ensure_ascii=False).encode("utf-8")
-            if payload is not None
-            else None
+            json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else None
         )
         connection = http.client.HTTPConnection(
             self._host,

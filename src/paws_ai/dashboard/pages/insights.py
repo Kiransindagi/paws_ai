@@ -150,9 +150,7 @@ class InsightsPage(QScrollArea):
             return
 
         model_info = f" ({day_snapshot.model_name})" if day_snapshot.model_name else ""
-        self.ai_list.addItem(
-            f"Summary status: {day_snapshot.ai_status}{model_info}"
-        )
+        self.ai_list.addItem(f"Summary status: {day_snapshot.ai_status}{model_info}")
         added_rec = False
         for key, label in _RECOMMENDATION_LABELS:
             for text in day_snapshot.recommendations.get(key, []):

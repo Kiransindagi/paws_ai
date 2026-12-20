@@ -141,10 +141,7 @@ class MemoryRetriever:
                 if max(sim_score, kw_score) < 0.12:
                     continue
                 total = (
-                    0.55 * sim_score
-                    + 0.20 * kw_score
-                    + 0.15 * recency_score
-                    + 0.10 * type_weight
+                    0.55 * sim_score + 0.20 * kw_score + 0.15 * recency_score + 0.10 * type_weight
                 )
                 mode: RetrievalMode = "hybrid_vector"
             else:
@@ -214,7 +211,4 @@ def _build_origin_summary(
             f"(vector={sim_score:.2f}, kw={kw_score:.2f}, "
             f"{record.provider_id}/{record.embedding_model})"
         )
-    return (
-        f"{label} from {record.memory_date.isoformat()} "
-        f"(keyword fallback, kw={kw_score:.2f})"
-    )
+    return f"{label} from {record.memory_date.isoformat()} (keyword fallback, kw={kw_score:.2f})"

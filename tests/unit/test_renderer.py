@@ -34,17 +34,11 @@ class RendererCallbackTests(unittest.TestCase):
             {"cat_LOD0", "cat_LOD1"},
         )
         self.assertEqual(
-            document["accessors"][
-                document["meshes"][0]["primitives"][0]["indices"]
-            ]["count"]
-            // 3,
+            document["accessors"][document["meshes"][0]["primitives"][0]["indices"]]["count"] // 3,
             7_188,
         )
         self.assertEqual(
-            document["accessors"][
-                document["meshes"][1]["primitives"][0]["indices"]
-            ]["count"]
-            // 3,
+            document["accessors"][document["meshes"][1]["primitives"][0]["indices"]]["count"] // 3,
             2_452,
         )
         self.assertEqual(len(document["skins"][0]["joints"]), 19)
@@ -66,9 +60,7 @@ class RendererCallbackTests(unittest.TestCase):
                 "assist",
             },
         )
-        self.assertTrue(
-            all("bufferView" in image for image in document["images"])
-        )
+        self.assertTrue(all("bufferView" in image for image in document["images"]))
 
     def test_repeated_loaded_status_emits_once(self) -> None:
         model_loaded = Mock()
@@ -97,15 +89,13 @@ class RendererCallbackTests(unittest.TestCase):
             _server_stopped=False,
             page=lambda: page,
         )
-        view._send_animation_enabled = (
-            lambda: PetModelView._send_animation_enabled(view)
-        )
+        view._send_animation_enabled = lambda: PetModelView._send_animation_enabled(view)
 
         PetModelView._send_pose(view)
         PetModelView.set_animation_enabled(view, True)
 
         self.assertIn(
-            "window.setPetPose([1.0, 2.0, 3.0, \"walking\", 0.4])",
+            'window.setPetPose([1.0, 2.0, 3.0, "walking", 0.4])',
             page.runJavaScript.call_args_list[0].args[0],
         )
         self.assertIn(
@@ -146,20 +136,16 @@ class RendererCallbackTests(unittest.TestCase):
             _asset_thread=asset_thread,
             page=lambda: page,
         )
-        view.set_animation_enabled = (
-            lambda enabled: PetModelView.set_animation_enabled(view, enabled)
+        view.set_animation_enabled = lambda enabled: PetModelView.set_animation_enabled(
+            view, enabled
         )
-        view._send_animation_enabled = (
-            lambda: PetModelView._send_animation_enabled(view)
-        )
+        view._send_animation_enabled = lambda: PetModelView._send_animation_enabled(view)
 
         PetModelView.shutdown(view)
         PetModelView.shutdown(view)
 
         calls = [call.args[0] for call in page.runJavaScript.call_args_list]
-        self.assertTrue(
-            any("setPetAnimationEnabled(false)" in call for call in calls)
-        )
+        self.assertTrue(any("setPetAnimationEnabled(false)" in call for call in calls))
         self.assertTrue(any("window.pawsShutdown()" in call for call in calls))
         asset_server.shutdown.assert_called_once_with()
         asset_server.server_close.assert_called_once_with()

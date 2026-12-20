@@ -47,8 +47,7 @@ def _observation(
     idle: bool = False,
 ) -> ActivityObservation:
     return ActivityObservation(
-        observed_at=datetime(2026, 12, 10, tzinfo=UTC)
-        + timedelta(seconds=seconds),
+        observed_at=datetime(2026, 12, 10, tzinfo=UTC) + timedelta(seconds=seconds),
         application=application,
         process_name=application,
         window_title=title,
@@ -230,7 +229,7 @@ class ActivityClassifierTests(unittest.TestCase):
                     },
                     observation,
                     confidence_threshold=0.7,
-                    )
+                )
 
     def test_model_rejects_unsupported_evidence_and_extra_claims(self) -> None:
         observation = _observation(title="Python lesson")
@@ -357,11 +356,7 @@ class LocalAIProviderTests(unittest.TestCase):
                     }
                 ]
             },
-            "/api/ps": {
-                "models": [
-                    {"name": "local:small", "size": 900, "size_vram": 700}
-                ]
-            },
+            "/api/ps": {"models": [{"name": "local:small", "size": 900, "size_vram": 700}]},
         }
 
     def test_runtime_discovery_uses_only_fixed_loopback_endpoints(self) -> None:
@@ -415,13 +410,14 @@ class LocalAIProviderTests(unittest.TestCase):
         self.assertFalse(payload["stream"])
 
     def test_inference_rejects_malformed_json_content(self) -> None:
-        self._Connection.routes["/api/chat"] = {
-            "message": {"content": "not-json"}
-        }
-        with patch(
-            "paws_ai.intelligence.providers.ollama.http.client.HTTPConnection",
-            self._Connection,
-        ), self.assertRaises(LocalAIError):
+        self._Connection.routes["/api/chat"] = {"message": {"content": "not-json"}}
+        with (
+            patch(
+                "paws_ai.intelligence.providers.ollama.http.client.HTTPConnection",
+                self._Connection,
+            ),
+            self.assertRaises(LocalAIError),
+        ):
             LocalAIProvider().chat_json("local:small", "system", "user")
 
     def test_runtime_unavailable_is_reported_without_raising(self) -> None:
@@ -441,10 +437,13 @@ class LocalAIProviderTests(unittest.TestCase):
             def request(self, method, path, body=None, headers=None) -> None:
                 raise TimeoutError()
 
-        with patch(
-            "paws_ai.intelligence.providers.ollama.http.client.HTTPConnection",
-            TimeoutConnection,
-        ), self.assertRaisesRegex(LocalAIError, "TimeoutError"):
+        with (
+            patch(
+                "paws_ai.intelligence.providers.ollama.http.client.HTTPConnection",
+                TimeoutConnection,
+            ),
+            self.assertRaisesRegex(LocalAIError, "TimeoutError"),
+        ):
             LocalAIProvider().chat_json("local:small", "system", "user")
 
     def test_request_guard_cancels_before_sending_activity_fields(self) -> None:
@@ -499,8 +498,8 @@ class LocalAIProviderTests(unittest.TestCase):
         # Verify delete_model method exists and is callable
         self.assertTrue(callable(provider.delete_model))
         # Verify basic provider attributes
-        self.assertTrue(hasattr(provider, '_HOST'))
-        self.assertTrue(hasattr(provider, '_PORT'))
+        self.assertTrue(hasattr(provider, "_HOST"))
+        self.assertTrue(hasattr(provider, "_PORT"))
 
 
 class ProductivityAnalyzerTests(unittest.TestCase):
@@ -519,9 +518,7 @@ class ProductivityAnalyzerTests(unittest.TestCase):
             )
             events.extend(new_events)
 
-        self.assertIn(PetEventType.PRODUCTIVITY_SESSION_STARTED, {
-            event.type for event in events
-        })
+        self.assertIn(PetEventType.PRODUCTIVITY_SESSION_STARTED, {event.type for event in events})
 
     def test_long_focus_and_break_events_use_elapsed_time(self) -> None:
         analyzer = ProductivityAnalyzer()
@@ -713,9 +710,7 @@ class ActivityIntelligenceServiceTests(unittest.TestCase):
     ) -> bool:
         deadline = time.monotonic() + 3
         while time.monotonic() < deadline:
-            stored = self.store.observations_for_date(
-                observations[0].observed_at.date()
-            )
+            stored = self.store.observations_for_date(observations[0].observed_at.date())
             if [item.activity_category for item in stored] == expected:
                 return True
             time.sleep(0.01)
@@ -744,15 +739,11 @@ class ActivityIntelligenceServiceTests(unittest.TestCase):
         controller = self._controller(provider)
         observation = _observation()
         first_id = self._insert(observation)
-        second_id = self._insert(
-            _observation(seconds=5)
-        )
+        second_id = self._insert(_observation(seconds=5))
         try:
             controller.set_monitoring_enabled(True)
             self.assertTrue(controller.submit_observation(first_id, observation))
-            self.assertTrue(
-                controller.submit_observation(second_id, _observation(seconds=5))
-            )
+            self.assertTrue(controller.submit_observation(second_id, _observation(seconds=5)))
             self.assertTrue(
                 self._wait_for_categories(
                     [observation, _observation(seconds=5)],
@@ -817,12 +808,8 @@ class ActivityIntelligenceServiceTests(unittest.TestCase):
         )
         observation_id = self._insert(observation)
         event_types: list[PetEventType] = []
-        controller.pet_event_requested.connect(
-            lambda event: event_types.append(event.type)
-        )
-        controller._analyzer = ProductivityAnalyzer(
-            minimum_session_observations=2
-        )
+        controller.pet_event_requested.connect(lambda event: event_types.append(event.type))
+        controller._analyzer = ProductivityAnalyzer(minimum_session_observations=2)
         coding = ActivityClassification(
             ActivityCategory.CODING,
             0.9,
@@ -878,16 +865,13 @@ class ActivityIntelligenceServiceTests(unittest.TestCase):
         try:
             controller.set_monitoring_enabled(True)
             controller.submit_observation(observation_id, observation)
-            self.assertTrue(
-                self._wait_for_categories([observation], ["coding"])
-            )
+            self.assertTrue(self._wait_for_categories([observation], ["coding"]))
         finally:
             controller.shutdown()
 
         self.assertEqual(provider.calls, 0)
         self.assertEqual(
-            self.store.observations_for_date(observation.observed_at.date())[0]
-            .activity_category,
+            self.store.observations_for_date(observation.observed_at.date())[0].activity_category,
             "coding",
         )
 
@@ -910,16 +894,13 @@ class ActivityIntelligenceServiceTests(unittest.TestCase):
         try:
             controller.set_monitoring_enabled(True)
             controller.submit_observation(observation_id, observation)
-            self.assertTrue(
-                self._wait_for_categories([observation], ["coding"])
-            )
+            self.assertTrue(self._wait_for_categories([observation], ["coding"]))
         finally:
             controller.shutdown()
 
         self.assertEqual(provider.calls, 0)
         self.assertEqual(
-            self.store.observations_for_date(observation.observed_at.date())[0]
-            .activity_category,
+            self.store.observations_for_date(observation.observed_at.date())[0].activity_category,
             "coding",
         )
 
@@ -929,9 +910,7 @@ class ActivityIntelligenceServiceTests(unittest.TestCase):
         observation = _observation()
         observation_id = self._insert(observation)
         try:
-            self.assertFalse(
-                controller.submit_observation(observation_id, observation)
-            )
+            self.assertFalse(controller.submit_observation(observation_id, observation))
         finally:
             controller.shutdown()
         self.assertEqual(provider.calls, 0)
@@ -952,9 +931,7 @@ class ActivityIntelligenceServiceTests(unittest.TestCase):
         try:
             controller.set_monitoring_enabled(True)
             self.assertTrue(controller.submit_observation(observation_id, observation))
-            self.assertTrue(
-                self._wait_for_categories([observation], ["unknown"])
-            )
+            self.assertTrue(self._wait_for_categories([observation], ["unknown"]))
         finally:
             controller.shutdown()
 

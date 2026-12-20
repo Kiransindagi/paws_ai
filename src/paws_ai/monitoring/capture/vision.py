@@ -28,9 +28,7 @@ class OpenCVScreenChangeDetector:
         self._fingerprint: bytes | None = None
 
     def has_significant_change(self, frame: CapturedFrame) -> bool:
-        pixels = np.frombuffer(frame.bgra, dtype=np.uint8).reshape(
-            (frame.height, frame.width, 4)
-        )
+        pixels = np.frombuffer(frame.bgra, dtype=np.uint8).reshape((frame.height, frame.width, 4))
         grayscale = cv2.cvtColor(pixels, cv2.COLOR_BGRA2GRAY)
         width = max(1, round(frame.width * self._scale))
         height = max(1, round(frame.height * self._scale))

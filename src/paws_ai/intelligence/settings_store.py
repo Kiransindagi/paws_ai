@@ -200,8 +200,7 @@ class LocalAISettingsStore:
         self._settings.sync()
         if self._settings.status() != QSettings.Status.NoError:
             raise OSError(
-                f"Could not persist local intelligence settings: "
-                f"{self._settings.status()}"
+                f"Could not persist local intelligence settings: {self._settings.status()}"
             )
 
     def _read_non_empty_str(self, name: str, default: str) -> str:

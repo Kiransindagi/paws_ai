@@ -55,9 +55,7 @@ class RetentionEndToEndTests(unittest.TestCase):
         # which keeps the file locked on Windows; close it explicitly.
         connection = sqlite3.connect(self.path)
         try:
-            return connection.execute(
-                "SELECT COUNT(*) FROM activity_observations"
-            ).fetchone()[0]
+            return connection.execute("SELECT COUNT(*) FROM activity_observations").fetchone()[0]
         finally:
             connection.close()
 
@@ -107,9 +105,7 @@ class RetentionEndToEndTests(unittest.TestCase):
         provider = MagicMock()
         provider.chat_json.side_effect = [
             LocalAIError("Ollama offline"),
-            InferenceResponse(
-                {key: ["recovered"] for key in RECOMMENDATION_KEYS}, 0.1
-            ),
+            InferenceResponse({key: ["recovered"] for key in RECOMMENDATION_KEYS}, 0.1),
         ]
         generator = build_summary_with_optional_ai(
             provider, lambda: LocalAISettings(local_ai_enabled=True)

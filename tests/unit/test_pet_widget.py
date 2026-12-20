@@ -120,23 +120,17 @@ class PetWidgetTests(unittest.TestCase):
 
     def test_productivity_events_reach_the_pet_renderer(self) -> None:
         self.assertTrue(
-            self.pet.dispatch_pet_event(
-                PetEvent(PetEventType.PRODUCTIVITY_SESSION_STARTED)
-            )
+            self.pet.dispatch_pet_event(PetEvent(PetEventType.PRODUCTIVITY_SESSION_STARTED))
         )
         self.assertEqual(self.pet._renderer.behaviors[-1], PetBehavior.WORKING.value)
 
-        self.assertTrue(
-            self.pet.dispatch_pet_event(PetEvent(PetEventType.GOAL_COMPLETED))
-        )
+        self.assertTrue(self.pet.dispatch_pet_event(PetEvent(PetEventType.GOAL_COMPLETED)))
         self.assertEqual(self.pet._renderer.behaviors[-1], PetBehavior.JUMPING.value)
 
     def test_dragging_blocks_productivity_events(self) -> None:
         self.pet._behavior_controller.begin_drag(time.monotonic())
 
-        self.assertFalse(
-            self.pet.dispatch_pet_event(PetEvent(PetEventType.GOAL_COMPLETED))
-        )
+        self.assertFalse(self.pet.dispatch_pet_event(PetEvent(PetEventType.GOAL_COMPLETED)))
         self.assertEqual(self.pet._behavior_controller.behavior, PetBehavior.IDLE)
 
     def test_renderer_animation_follows_widget_visibility(self) -> None:
@@ -156,15 +150,11 @@ class PetWidgetTests(unittest.TestCase):
         self.assertTrue(flags & Qt.WindowType.FramelessWindowHint)
         self.assertTrue(flags & Qt.WindowType.WindowStaysOnTopHint)
         self.assertTrue(flags & Qt.WindowType.Tool)
-        self.assertTrue(
-            self.pet.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        )
+        self.assertTrue(self.pet.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground))
 
     def test_renderer_passes_mouse_events_to_the_pet_for_dragging(self) -> None:
         self.assertTrue(
-            self.pet._renderer.testAttribute(
-                Qt.WidgetAttribute.WA_TransparentForMouseEvents
-            )
+            self.pet._renderer.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         )
 
     def test_random_target_and_clamped_position_stay_on_a_screen(self) -> None:
@@ -283,9 +273,7 @@ class PetWidgetTests(unittest.TestCase):
 
         self.assertLess(self.pet.x(), starting_position.x())
         self.assertTrue(
-            self.pet._current_screen_bounds().contains(
-                QRect(self.pet.pos(), self.pet.size())
-            )
+            self.pet._current_screen_bounds().contains(QRect(self.pet.pos(), self.pet.size()))
         )
 
     def test_mouse_drag_is_clamped_and_autonomous_movement_resumes(self) -> None:
@@ -327,19 +315,11 @@ class PetWidgetTests(unittest.TestCase):
 
         self.assertIsNone(self.pet._drag_offset)
         self.assertNotEqual(self.pet._behavior_controller.behavior.value, "walking")
-        self.assertFalse(
-            self.pet._behavior_controller.should_start_walking(time.monotonic())
-        )
-        self.assertTrue(
-            self.pet._behavior_controller.should_start_walking(
-                time.monotonic() + 10
-            )
-        )
+        self.assertFalse(self.pet._behavior_controller.should_start_walking(time.monotonic()))
+        self.assertTrue(self.pet._behavior_controller.should_start_walking(time.monotonic() + 10))
 
     def test_click_triggers_interaction_without_dragging(self) -> None:
-        self.pet.apply_preferences(
-            PetPreferences(interaction_sensitivity=100)
-        )
+        self.pet.apply_preferences(PetPreferences(interaction_sensitivity=100))
         local_position = QPointF(10, 10)
         global_position = QPointF(self.pet.x() + 10, self.pet.y() + 10)
         press = QMouseEvent(
@@ -368,9 +348,7 @@ class PetWidgetTests(unittest.TestCase):
         self.assertFalse(self.pet._drag_moved)
 
     def test_cursor_interaction_can_be_disabled(self) -> None:
-        self.pet.apply_preferences(
-            PetPreferences(cursor_interaction_enabled=False)
-        )
+        self.pet.apply_preferences(PetPreferences(cursor_interaction_enabled=False))
         local_position = QPointF(10, 10)
         global_position = QPointF(self.pet.x() + 10, self.pet.y() + 10)
         press = QMouseEvent(

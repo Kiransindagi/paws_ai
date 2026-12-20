@@ -32,15 +32,11 @@ class PetSettingsDialog(QDialog):
                 personality.value.title(),
                 personality.value,
             )
-        self.personality.setCurrentIndex(
-            self.personality.findData(preferences.personality.value)
-        )
+        self.personality.setCurrentIndex(self.personality.findData(preferences.personality.value))
         form.addRow("Personality", self.personality)
 
         self.autonomous_behavior = QCheckBox("Move and choose idle behaviors", self)
-        self.autonomous_behavior.setChecked(
-            preferences.autonomous_behavior_enabled
-        )
+        self.autonomous_behavior.setChecked(preferences.autonomous_behavior_enabled)
         form.addRow("Autonomous behavior", self.autonomous_behavior)
 
         self.cursor_interaction = QCheckBox("Watch and react to the cursor", self)
@@ -69,8 +65,7 @@ class PetSettingsDialog(QDialog):
         )
 
         buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Save
-            | QDialogButtonBox.StandardButton.Cancel,
+            QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel,
             parent=self,
         )
         buttons.accepted.connect(self.accept)
@@ -103,9 +98,7 @@ class PetSettingsDialog(QDialog):
         slider.setAccessibleName(label)
         value_label = QLabel(self._format_value(value), self)
         slider.valueChanged.connect(
-            lambda new_value, target=value_label: target.setText(
-                self._format_value(new_value)
-            )
+            lambda new_value, target=value_label: target.setText(self._format_value(new_value))
         )
         control = QWidget(self)
         row = QHBoxLayout(control)
@@ -118,4 +111,3 @@ class PetSettingsDialog(QDialog):
     @staticmethod
     def _format_value(value: int) -> str:
         return "Off" if value == 0 else f"{value}%"
-

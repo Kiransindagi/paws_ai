@@ -96,9 +96,7 @@ class StatusPill(QFrame):
 
     def set_status(self, text: str, dot_color: str) -> None:
         self._label.setText(text)
-        self._dot.setStyleSheet(
-            f"background-color: {dot_color}; border-radius: 4px; border: none;"
-        )
+        self._dot.setStyleSheet(f"background-color: {dot_color}; border-radius: 4px; border: none;")
 
 
 class BasisTag(QLabel):
@@ -165,9 +163,7 @@ class DarkFocusCard(QFrame):
             "color: #FFFFFF; font-size: 20px; font-weight: 700; background: transparent;"
         )
         self._app_full = QLabel("No active session", self)
-        self._app_full.setStyleSheet(
-            "color: #9CA3AF; font-size: 11px; background: transparent;"
-        )
+        self._app_full.setStyleSheet("color: #9CA3AF; font-size: 11px; background: transparent;")
         left_col.addWidget(self._app_code)
         left_col.addWidget(self._app_full)
 
@@ -188,9 +184,7 @@ class DarkFocusCard(QFrame):
         )
         self._cat_full = QLabel("Waiting for data", self)
         self._cat_full.setAlignment(Qt.AlignmentFlag.AlignRight)
-        self._cat_full.setStyleSheet(
-            "color: #9CA3AF; font-size: 11px; background: transparent;"
-        )
+        self._cat_full.setStyleSheet("color: #9CA3AF; font-size: 11px; background: transparent;")
         right_col.addWidget(self._cat_code)
         right_col.addWidget(self._cat_full)
 
@@ -250,9 +244,7 @@ class DarkFocusCard(QFrame):
         app_name = state.active_application
         base_name = app_name.removesuffix(".exe").strip()
         short_app = (
-            "TERM"
-            if "terminal" in base_name.lower()
-            else base_name.split()[0][:8].upper() or "APP"
+            "TERM" if "terminal" in base_name.lower() else base_name.split()[0][:8].upper() or "APP"
         )
         short_cat = state.category_label.split()[0][:9].upper() if state.category_label else "CAT"
         self._state_badge.setText("Idle" if state.is_idle else "Live")

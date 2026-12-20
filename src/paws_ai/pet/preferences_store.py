@@ -80,9 +80,7 @@ class PetPreferencesStore:
             self._settings.setValue(self._KEYS[name], value)
         self._settings.sync()
         if self._settings.status() != QSettings.Status.NoError:
-            raise OSError(
-                f"Could not persist pet preferences: {self._settings.status()}"
-            )
+            raise OSError(f"Could not persist pet preferences: {self._settings.status()}")
 
     def _read_bool(self, name: str, default: bool) -> bool:
         value = self._settings.value(self._KEYS[name], default)

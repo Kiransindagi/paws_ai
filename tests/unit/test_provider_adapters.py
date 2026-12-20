@@ -262,11 +262,7 @@ class GeminiAdapterTests(unittest.TestCase):
             200,
             {
                 "candidates": [
-                    {
-                        "content": {
-                            "parts": [{"text": '{"category":"learning","confidence":0.85}'}]
-                        }
-                    }
+                    {"content": {"parts": [{"text": '{"category":"learning","confidence":0.85}'}]}}
                 ],
                 "usageMetadata": {
                     "promptTokenCount": 14,

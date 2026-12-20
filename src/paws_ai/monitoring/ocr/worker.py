@@ -72,9 +72,7 @@ def prepare_ocr_frame(
     if frame.width <= 0 or frame.height <= 0:
         raise ValueError("Captured frame dimensions must be positive.")
 
-    bgra = np.frombuffer(frame.bgra, dtype=np.uint8).reshape(
-        (frame.height, frame.width, 4)
-    )
+    bgra = np.frombuffer(frame.bgra, dtype=np.uint8).reshape((frame.height, frame.width, 4))
     bgr = cv2.cvtColor(bgra, cv2.COLOR_BGRA2BGR)
 
     height, width = bgr.shape[:2]
@@ -132,9 +130,7 @@ def _create_paddle_recognizer() -> Callable[[np.ndarray], tuple[list[str], list[
             raw_scores = payload.get("rec_scores", [])
             if isinstance(raw_lines, Iterable) and not isinstance(raw_lines, (str, bytes)):
                 lines.extend(
-                    line.strip()
-                    for line in raw_lines
-                    if isinstance(line, str) and line.strip()
+                    line.strip() for line in raw_lines if isinstance(line, str) and line.strip()
                 )
             if isinstance(raw_scores, Iterable) and not isinstance(raw_scores, (str, bytes)):
                 scores.extend(
@@ -212,8 +208,7 @@ def _ocr_worker_main(
                     "fatal": True,
                     "error_type": type(error).__name__,
                     "message": (
-                        "Local OCR dependencies are missing; install "
-                        "requirements-monitoring.txt."
+                        "Local OCR dependencies are missing; install requirements-monitoring.txt."
                     ),
                 },
             )
@@ -582,9 +577,7 @@ class SubprocessOCRRecognizer:
         )
 
         wait_started = time.monotonic()
-        timeout_budget = (
-            self._ocr_timeout_seconds if was_ready else self._startup_timeout_seconds
-        )
+        timeout_budget = self._ocr_timeout_seconds if was_ready else self._startup_timeout_seconds
         deadline = wait_started + timeout_budget
 
         while True:

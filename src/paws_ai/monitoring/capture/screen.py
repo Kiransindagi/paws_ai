@@ -35,8 +35,7 @@ class MSSScreenCapture:
                 from mss import mss
             except ImportError as error:
                 raise RuntimeError(
-                    "Screen capture dependencies are missing; install "
-                    "requirements-monitoring.txt."
+                    "Screen capture dependencies are missing; install requirements-monitoring.txt."
                 ) from error
             self._session: _MSSSession = cast(_MSSSession, mss())
         else:

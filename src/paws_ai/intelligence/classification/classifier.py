@@ -15,9 +15,7 @@ from paws_ai.intelligence.models import (
 from paws_ai.monitoring.models import ActivityObservation
 
 MAX_OCR_CHARS = 4_000
-_MODEL_EVIDENCE_FIELDS = frozenset(
-    {"application", "window_title", "ocr_text"}
-)
+_MODEL_EVIDENCE_FIELDS = frozenset({"application", "window_title", "ocr_text"})
 _CONTENT_EVIDENCE_FIELDS = frozenset({"window_title", "ocr_text"})
 
 
@@ -31,9 +29,8 @@ class ActivityRule:
     require_application_match: bool = False
 
     def __post_init__(self) -> None:
-        if (
-            not self.context_terms
-            or not 1 <= self.minimum_context_matches <= len(self.context_terms)
+        if not self.context_terms or not 1 <= self.minimum_context_matches <= len(
+            self.context_terms
         ):
             raise ValueError("Activity rules require contextual evidence.")
         if not math.isfinite(self.confidence) or not 0.0 <= self.confidence <= 1.0:
@@ -224,25 +221,14 @@ class ActivityClassifier:
         matches: list[tuple[ActivityRule, tuple[str, ...], bool]] = []
 
         for rule in self._rules.rules:
-            matched_terms = tuple(
-                term
-                for term in rule.context_terms
-                if term.casefold() in context
-            )
-            if (
-                len(matched_terms) < rule.minimum_context_matches
-                or (
-                    rule.require_application_match
-                    and not any(
-                        term.casefold() in application
-                        for term in rule.application_terms
-                    )
-                )
+            matched_terms = tuple(term for term in rule.context_terms if term.casefold() in context)
+            if len(matched_terms) < rule.minimum_context_matches or (
+                rule.require_application_match
+                and not any(term.casefold() in application for term in rule.application_terms)
             ):
                 continue
             application_match = any(
-                term.casefold() in application
-                for term in rule.application_terms
+                term.casefold() in application for term in rule.application_terms
             )
             evidence = self._matching_evidence(
                 rule.context_terms,
@@ -308,16 +294,12 @@ class ActivityClassifier:
             "window_title": observation.window_title[:500],
             "ocr_text": (
                 observation.ocr_text[:MAX_OCR_CHARS]
-                if use_ocr
-                and not observation.ocr_suppressed_sensitive
-                and observation.ocr_text
+                if use_ocr and not observation.ocr_suppressed_sensitive and observation.ocr_text
                 else ""
             ),
             "timestamp": observation.observed_at.isoformat(),
             "previous_activity": (
-                previous.classification.category.value
-                if previous is not None
-                else ""
+                previous.classification.category.value if previous is not None else ""
             ),
         }
 
@@ -339,8 +321,7 @@ class ActivityClassifier:
             "A specific activity requires window_title or ocr_text evidence; "
             "application alone is never sufficient. If the fields are empty or "
             "unclear, return activity unknown and an empty evidence_fields list.\n"
-            "Observation:\n"
-            + json.dumps(observation, ensure_ascii=True, separators=(",", ":"))
+            "Observation:\n" + json.dumps(observation, ensure_ascii=True, separators=(",", ":"))
         )
 
     @staticmethod
@@ -366,10 +347,7 @@ class ActivityClassifier:
             raise InvalidClassification("Model returned an unsupported activity.") from error
 
         raw_confidence = response.get("confidence")
-        if (
-            isinstance(raw_confidence, bool)
-            or not isinstance(raw_confidence, (int, float))
-        ):
+        if isinstance(raw_confidence, bool) or not isinstance(raw_confidence, (int, float)):
             raise InvalidClassification("Model confidence must be a finite value from 0 to 1.")
         try:
             confidence = float(raw_confidence)
@@ -396,9 +374,7 @@ class ActivityClassifier:
             "window_title": observation.window_title[:500],
             "ocr_text": (
                 observation.ocr_text[:MAX_OCR_CHARS]
-                if use_ocr
-                and not observation.ocr_suppressed_sensitive
-                and observation.ocr_text
+                if use_ocr and not observation.ocr_suppressed_sensitive and observation.ocr_text
                 else ""
             ),
         }

@@ -23,11 +23,7 @@ def _parse_bool(name: str, default: bool) -> bool:
 
 
 def _parse_list(name: str) -> tuple[str, ...]:
-    return tuple(
-        entry.strip()
-        for entry in os.getenv(name, "").split(",")
-        if entry.strip()
-    )
+    return tuple(entry.strip() for entry in os.getenv(name, "").split(",") if entry.strip())
 
 
 @dataclass(frozen=True)
@@ -77,9 +73,7 @@ class Settings:
     embedding_provider_from_env: bool = False
     embedding_model_from_env: bool = False
     memory_retention_days_from_env: bool = False
-    activity_database_path: Path = field(
-        default_factory=_default_activity_database_path
-    )
+    activity_database_path: Path = field(default_factory=_default_activity_database_path)
     excluded_processes: tuple[str, ...] = ()
     sensitive_title_terms: tuple[str, ...] = ()
 
@@ -93,24 +87,14 @@ class Settings:
                 os.getenv("PAWS_MOVEMENT_INTERVAL_MS", cls.movement_interval_ms)
             ),
             monitoring_enabled=_parse_bool("PAWS_MONITORING_ENABLED", False),
-            capture_interval_seconds=float(
-                os.getenv("PAWS_CAPTURE_INTERVAL_SECONDS", "5")
-            ),
+            capture_interval_seconds=float(os.getenv("PAWS_CAPTURE_INTERVAL_SECONDS", "5")),
             max_capture_interval_seconds=float(
                 os.getenv("PAWS_MAX_CAPTURE_INTERVAL_SECONDS", "60")
             ),
-            idle_threshold_seconds=float(
-                os.getenv("PAWS_IDLE_THRESHOLD_SECONDS", "120")
-            ),
-            idle_interval_seconds=float(
-                os.getenv("PAWS_IDLE_INTERVAL_SECONDS", "60")
-            ),
-            detail_retention_hours=float(
-                os.getenv("PAWS_DETAIL_RETENTION_HOURS", "24")
-            ),
-            summary_retention_days=float(
-                os.getenv("PAWS_SUMMARY_RETENTION_DAYS", "40")
-            ),
+            idle_threshold_seconds=float(os.getenv("PAWS_IDLE_THRESHOLD_SECONDS", "120")),
+            idle_interval_seconds=float(os.getenv("PAWS_IDLE_INTERVAL_SECONDS", "60")),
+            detail_retention_hours=float(os.getenv("PAWS_DETAIL_RETENTION_HOURS", "24")),
+            summary_retention_days=float(os.getenv("PAWS_SUMMARY_RETENTION_DAYS", "40")),
             detail_retention_from_env="PAWS_DETAIL_RETENTION_HOURS" in os.environ,
             summary_retention_from_env="PAWS_SUMMARY_RETENTION_DAYS" in os.environ,
             local_ai_enabled=_parse_bool("PAWS_LOCAL_AI_ENABLED", False),
@@ -195,9 +179,7 @@ class Settings:
             not math.isfinite(settings.idle_interval_seconds)
             or settings.idle_interval_seconds < settings.capture_interval_seconds
         ):
-            raise ValueError(
-                "PAWS_IDLE_INTERVAL_SECONDS must be at least the base interval."
-            )
+            raise ValueError("PAWS_IDLE_INTERVAL_SECONDS must be at least the base interval.")
         if (
             not math.isfinite(settings.detail_retention_hours)
             or settings.detail_retention_hours <= 0

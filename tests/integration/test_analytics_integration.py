@@ -530,9 +530,7 @@ class TestRetentionCleanup:
             return datetime(today.year, today.month, today.day, hour, 0, tzinfo=local_tz)
 
         for hour in (9, 10):
-            store.add_observation(
-                _observation(dt=_local_time(hour), activity_category="coding")
-            )
+            store.add_observation(_observation(dt=_local_time(hour), activity_category="coding"))
 
         summary = build_daily_summary(today, [], datetime.now(UTC))
         store.commit_daily_summary(summary)
@@ -598,7 +596,7 @@ class TestLongRunningMonitoring:
 
         # 7 days of varying productivity
         categories_per_day = [
-            ["coding"] * 8,      # 8h productive
+            ["coding"] * 8,  # 8h productive
             ["coding"] * 6 + ["browsing"] * 2,  # 6h productive, 2h unproductive
             ["writing"] * 4 + ["communication"] * 4,  # 4h productive, 4h neutral
             ["entertainment"] * 8,  # 8h unproductive
@@ -817,7 +815,7 @@ class TestPipelineEndToEnd:
         mock_window_class,
         mock_ocr_class,
         mock_capture_class,
-        tmp_path: Path
+        tmp_path: Path,
     ) -> None:
         """Pipeline should create raw observations without AI classification."""
         from paws_ai.monitoring.models import CapturedFrame, OCRResult, WindowContext

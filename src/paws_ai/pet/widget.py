@@ -59,9 +59,7 @@ class PetWidget(QWidget):
         self.setMouseTracking(True)
 
         self._renderer = PetModelView(model_path, self)
-        self._renderer.setAttribute(
-            Qt.WidgetAttribute.WA_TransparentForMouseEvents
-        )
+        self._renderer.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self._renderer.setGeometry(self.rect())
 
         self._movement_timer = QTimer(self)
@@ -79,10 +77,7 @@ class PetWidget(QWidget):
 
     @property
     def movement_enabled(self) -> bool:
-        return (
-            self._preferences.autonomous_behavior_enabled
-            and not self._movement_paused
-        )
+        return self._preferences.autonomous_behavior_enabled and not self._movement_paused
 
     def set_movement_enabled(self, enabled: bool) -> None:
         was_enabled = self.movement_enabled
@@ -144,6 +139,7 @@ class PetWidget(QWidget):
 
         screens = QGuiApplication.screens()
         if screens:
+
             def distance_to_screen(candidate: QScreen) -> int:
                 geometry = candidate.geometry()
                 dx = max(geometry.left() - center.x(), 0, center.x() - geometry.right())
@@ -202,9 +198,7 @@ class PetWidget(QWidget):
         now: float,
         target: QPoint | None = None,
     ) -> None:
-        self._target = self._clamp_position(
-            self._choose_target() if target is None else target
-        )
+        self._target = self._clamp_position(self._choose_target() if target is None else target)
         self._walk_speed = (
             self._movement_speed
             * self._behavior_controller.movement_speed_multiplier
@@ -327,9 +321,7 @@ class PetWidget(QWidget):
                 if distance >= QGuiApplication.styleHints().startDragDistance():
                     self._drag_moved = True
             if self._drag_moved:
-                self.move(
-                    self._clamp_position(global_position - self._drag_offset)
-                )
+                self.move(self._clamp_position(global_position - self._drag_offset))
             event.accept()
             return
         super().mouseMoveEvent(event)

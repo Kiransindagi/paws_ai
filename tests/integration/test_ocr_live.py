@@ -123,8 +123,8 @@ class LiveSubprocessPaddleOCRTests(unittest.TestCase):
         print(
             f"\nLIVE_OCR_BENCH cold_s={cold_s:.2f} warm_s={warm_s:.2f} "
             f"cold_lines={len(cold_lines)} warm_lines={len(warm_lines)} "
-            f"cold_conf={sum(cold_scores)/len(cold_scores):.3f} "
-            f"warm_conf={sum(warm_scores)/len(warm_scores):.3f} "
+            f"cold_conf={sum(cold_scores) / len(cold_scores):.3f} "
+            f"warm_conf={sum(warm_scores) / len(warm_scores):.3f} "
             f"max_qt_gap_ms={max_gap_ms:.1f} stalls_over_250ms={stalls_250}"
         )
         self.assertLess(max_gap_ms, 250.0)

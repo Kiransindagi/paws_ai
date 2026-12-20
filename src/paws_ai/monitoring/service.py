@@ -171,9 +171,7 @@ class ActivityMonitoringController(QObject):
                     prev.last_db_write_ms if last_db_write_ms is None else last_db_write_ms
                 ),
                 last_error_category=(
-                    prev.last_error_category
-                    if last_error_category is None
-                    else last_error_category
+                    prev.last_error_category if last_error_category is None else last_error_category
                 ),
             )
             self._health = health
@@ -259,10 +257,7 @@ class ActivityMonitoringController(QObject):
                 logger,
                 "sqlite_initialize",
                 True,
-                processing_duration_ms=(
-                    time.perf_counter() - initialization_started_at
-                )
-                * 1000,
+                processing_duration_ms=(time.perf_counter() - initialization_started_at) * 1000,
             )
         except Exception as error:
             log_monitor_stage(
@@ -270,10 +265,7 @@ class ActivityMonitoringController(QObject):
                 "sqlite_initialize",
                 False,
                 error_category=type(error).__name__,
-                processing_duration_ms=(
-                    time.perf_counter() - initialization_started_at
-                )
-                * 1000,
+                processing_duration_ms=(time.perf_counter() - initialization_started_at) * 1000,
             )
             self.error_occurred.emit(
                 f"Activity memory initialization failed: {type(error).__name__}."
@@ -294,16 +286,10 @@ class ActivityMonitoringController(QObject):
                     logger,
                     "retention_recovery",
                     True,
-                    processing_duration_ms=(
-                        time.perf_counter() - retention_started_at
-                    )
-                    * 1000,
+                    processing_duration_ms=(time.perf_counter() - retention_started_at) * 1000,
                 )
-                next_maintenance_at = (
-                    time.monotonic()
-                    + self._retention.seconds_until_next_run(
-                        datetime.now().astimezone()
-                    )
+                next_maintenance_at = time.monotonic() + self._retention.seconds_until_next_run(
+                    datetime.now().astimezone()
                 )
             except Exception as error:
                 log_monitor_stage(
@@ -311,10 +297,7 @@ class ActivityMonitoringController(QObject):
                     "retention_recovery",
                     False,
                     error_category=type(error).__name__,
-                    processing_duration_ms=(
-                        time.perf_counter() - retention_started_at
-                    )
-                    * 1000,
+                    processing_duration_ms=(time.perf_counter() - retention_started_at) * 1000,
                 )
                 self.error_occurred.emit(
                     f"Activity memory recovery failed: {type(error).__name__}."
@@ -329,9 +312,7 @@ class ActivityMonitoringController(QObject):
             monotonic_now = time.monotonic()
             if monotonic_now >= next_maintenance_at:
                 maintenance_stage = (
-                    "sqlite_reinitialize"
-                    if not store_ready
-                    else "retention_maintenance"
+                    "sqlite_reinitialize" if not store_ready else "retention_maintenance"
                 )
                 maintenance_started_at = time.perf_counter()
                 try:
@@ -341,23 +322,17 @@ class ActivityMonitoringController(QObject):
                             logger,
                             "sqlite_reinitialize",
                             True,
-                            processing_duration_ms=(
-                                time.perf_counter() - maintenance_started_at
-                            )
+                            processing_duration_ms=(time.perf_counter() - maintenance_started_at)
                             * 1000,
                         )
                         maintenance_stage = "retention_recovery"
                         maintenance_started_at = time.perf_counter()
-                        self._retention.recover_unfinished_jobs(
-                            datetime.now().astimezone()
-                        )
+                        self._retention.recover_unfinished_jobs(datetime.now().astimezone())
                         log_monitor_stage(
                             logger,
                             "retention_recovery",
                             True,
-                            processing_duration_ms=(
-                                time.perf_counter() - maintenance_started_at
-                            )
+                            processing_duration_ms=(time.perf_counter() - maintenance_started_at)
                             * 1000,
                         )
                         store_ready = True
@@ -369,16 +344,11 @@ class ActivityMonitoringController(QObject):
                         logger,
                         "retention_maintenance",
                         True,
-                        processing_duration_ms=(
-                            time.perf_counter() - maintenance_started_at
-                        )
+                        processing_duration_ms=(time.perf_counter() - maintenance_started_at)
                         * 1000,
                     )
-                    next_maintenance_at = (
-                        time.monotonic()
-                        + self._retention.seconds_until_next_run(
-                            datetime.now().astimezone()
-                        )
+                    next_maintenance_at = time.monotonic() + self._retention.seconds_until_next_run(
+                        datetime.now().astimezone()
                     )
                 except Exception as error:
                     log_monitor_stage(
@@ -386,14 +356,10 @@ class ActivityMonitoringController(QObject):
                         maintenance_stage,
                         False,
                         error_category=type(error).__name__,
-                        processing_duration_ms=(
-                            time.perf_counter() - maintenance_started_at
-                        )
+                        processing_duration_ms=(time.perf_counter() - maintenance_started_at)
                         * 1000,
                     )
-                    self.error_occurred.emit(
-                        f"Activity retention failed: {type(error).__name__}."
-                    )
+                    self.error_occurred.emit(f"Activity retention failed: {type(error).__name__}.")
                     next_maintenance_at = monotonic_now + 3600.0
 
             if not self._requested.is_set() or not store_ready:
@@ -422,10 +388,7 @@ class ActivityMonitoringController(QObject):
                         "pipeline_initialize",
                         True,
                         observation_count=self._observation_count,
-                        processing_duration_ms=(
-                            time.perf_counter() - stage_started_at
-                        )
-                        * 1000,
+                        processing_duration_ms=(time.perf_counter() - stage_started_at) * 1000,
                     )
                     self._update_health(
                         state="running",
@@ -436,10 +399,7 @@ class ActivityMonitoringController(QObject):
                 stage = "pipeline_poll"
                 stage_started_at = time.perf_counter()
                 result = pipeline.poll(
-                    cancelled=lambda: (
-                        self._stop_requested.is_set()
-                        or not self._requested.is_set()
-                    )
+                    cancelled=lambda: self._stop_requested.is_set() or not self._requested.is_set()
                 )
                 if (
                     result.observation is not None
@@ -477,10 +437,7 @@ class ActivityMonitoringController(QObject):
                         "observation_dispatch",
                         True,
                         observation_count=self._observation_count,
-                        processing_duration_ms=(
-                            time.perf_counter() - stage_started_at
-                        )
-                        * 1000,
+                        processing_duration_ms=(time.perf_counter() - stage_started_at) * 1000,
                     )
                 elif self._requested.is_set() and not self._stop_requested.is_set():
                     self._update_health(
@@ -494,9 +451,7 @@ class ActivityMonitoringController(QObject):
                     0.1,
                     next_maintenance_at - time.monotonic(),
                 )
-                self._wake.wait(
-                    min(result.next_interval_seconds, maintenance_wait)
-                )
+                self._wake.wait(min(result.next_interval_seconds, maintenance_wait))
             except Exception as error:
                 log_monitor_stage(
                     logger,
@@ -504,10 +459,7 @@ class ActivityMonitoringController(QObject):
                     False,
                     error_category=type(error).__name__,
                     observation_count=self._observation_count,
-                    processing_duration_ms=(
-                        time.perf_counter() - stage_started_at
-                    )
-                    * 1000,
+                    processing_duration_ms=(time.perf_counter() - stage_started_at) * 1000,
                 )
                 self._requested.clear()
                 self._update_health(
@@ -517,9 +469,7 @@ class ActivityMonitoringController(QObject):
                     last_error_category=type(error).__name__,
                 )
                 self.monitoring_changed.emit(False)
-                self.error_occurred.emit(
-                    f"Monitoring paused: {type(error).__name__}."
-                )
+                self.error_occurred.emit(f"Monitoring paused: {type(error).__name__}.")
                 if self._stop_requested.is_set():
                     break
                 self._wake.wait(1.0)

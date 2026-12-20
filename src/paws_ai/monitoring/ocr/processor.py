@@ -41,9 +41,7 @@ class PaddleOCRRecognizer:
         self._engine: _PaddlePipeline | None = None
 
     def recognize(self, frame: CapturedFrame) -> tuple[list[str], list[float]]:
-        image = np.frombuffer(frame.bgra, dtype=np.uint8).reshape(
-            (frame.height, frame.width, 4)
-        )
+        image = np.frombuffer(frame.bgra, dtype=np.uint8).reshape((frame.height, frame.width, 4))
         rgb_image = cv2.cvtColor(image, cv2.COLOR_BGRA2RGB)
         results = self._get_engine().predict(input=rgb_image)
 
@@ -58,9 +56,7 @@ class PaddleOCRRecognizer:
                 (str, bytes),
             ):
                 lines.extend(
-                    line.strip()
-                    for line in raw_lines
-                    if isinstance(line, str) and line.strip()
+                    line.strip() for line in raw_lines if isinstance(line, str) and line.strip()
                 )
             if isinstance(raw_scores, Iterable) and not isinstance(
                 raw_scores,
@@ -82,8 +78,7 @@ class PaddleOCRRecognizer:
                 from paddleocr import PaddleOCR
             except ImportError as error:
                 raise RuntimeError(
-                    "Local OCR dependencies are missing; install "
-                    "requirements-monitoring.txt."
+                    "Local OCR dependencies are missing; install requirements-monitoring.txt."
                 ) from error
             self._engine = PaddleOCR(
                 use_doc_orientation_classify=False,

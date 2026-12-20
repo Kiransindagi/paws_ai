@@ -74,9 +74,7 @@ class MiniMonthCalendarCard(SurfaceCard):
         self._clear_grid()
         year, month = self._selected.year, self._selected.month
         self._month_label.setText(self._selected.strftime("%B %Y"))
-        tracked_in_month = sum(
-            1 for d in self._monitored if d.year == year and d.month == month
-        )
+        tracked_in_month = sum(1 for d in self._monitored if d.year == year and d.month == month)
         self._badge.setText(f"{tracked_in_month} tracked")
 
         for col, name in enumerate(_WEEKDAYS):

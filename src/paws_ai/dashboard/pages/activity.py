@@ -99,9 +99,7 @@ class ActivityPage(QScrollArea):
             "Productive / neutral / unproductive by observed evidence",
         )
         self.app_table = QTableWidget(0, 5, apps_card)
-        self.app_table.setHorizontalHeaderLabels(
-            ["App", "Category", "Prod.", "Neutral", "Unprod."]
-        )
+        self.app_table.setHorizontalHeaderLabels(["App", "Category", "Prod.", "Neutral", "Unprod."])
         self.app_table.setAlternatingRowColors(True)
         self.app_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.app_table.verticalHeader().setVisible(False)
@@ -181,9 +179,7 @@ class ActivityPage(QScrollArea):
             self.app_table.setItem(
                 row, 2, QTableWidgetItem(format_duration(app.productive_seconds))
             )
-            self.app_table.setItem(
-                row, 3, QTableWidgetItem(format_duration(app.neutral_seconds))
-            )
+            self.app_table.setItem(row, 3, QTableWidgetItem(format_duration(app.neutral_seconds)))
             self.app_table.setItem(
                 row, 4, QTableWidgetItem(format_duration(app.unproductive_seconds))
             )

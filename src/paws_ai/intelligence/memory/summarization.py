@@ -154,8 +154,10 @@ def build_memories_from_daily_summary(
         return candidates, skipped_sensitive
 
     cat_map: dict[str, float] = {}
-    raw_cats = analytics.category_durations if analytics is not None else (
-        summary.category_durations_seconds
+    raw_cats = (
+        analytics.category_durations
+        if analytics is not None
+        else (summary.category_durations_seconds)
     )
     for cat_key, seconds in raw_cats.items():
         if seconds > 0.0:

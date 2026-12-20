@@ -1,2 +1,1 @@
 """PAWS AI desktop companion."""
-

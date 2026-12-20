@@ -15,4 +15,3 @@ class PetEventType(StrEnum):
 @dataclass(frozen=True)
 class PetEvent:
     type: PetEventType
-

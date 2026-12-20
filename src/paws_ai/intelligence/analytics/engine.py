@@ -25,6 +25,7 @@ _MAX_PERSISTED_SWITCHES = 200
 @dataclass(frozen=True)
 class WorkSession:
     """A continuous period of focused activity."""
+
     category: str
     started_at: datetime
     ended_at: datetime
@@ -35,6 +36,7 @@ class WorkSession:
 @dataclass(frozen=True)
 class ContextSwitch:
     """A transition between different applications."""
+
     from_application: str
     to_application: str
     at_time: datetime
@@ -44,6 +46,7 @@ class ContextSwitch:
 @dataclass(frozen=True)
 class IdlePeriod:
     """An extended period of user inactivity."""
+
     started_at: datetime
     ended_at: datetime
     duration_seconds: float
@@ -52,6 +55,7 @@ class IdlePeriod:
 @dataclass(frozen=True)
 class DailyAnalytics:
     """Complete analytics for a single day."""
+
     summary_date: date
     total_monitored_seconds: float
     total_active_seconds: float
@@ -79,6 +83,7 @@ class DailyAnalytics:
 @dataclass(frozen=True)
 class RollingHistory:
     """Rolling productivity history for trend analysis."""
+
     days: list[DailyAnalytics]
     average_productive_hours: float
     average_active_hours: float
@@ -161,9 +166,7 @@ def compute_daily_analytics(
             neutral_seconds += dur
 
     peak_productive_hour = (
-        max(productive_by_hour.items(), key=lambda x: x[1])[0]
-        if productive_by_hour
-        else None
+        max(productive_by_hour.items(), key=lambda x: x[1])[0] if productive_by_hour else None
     )
     most_productive_category = (
         max(productive_by_category.items(), key=lambda x: x[1])[0]
@@ -234,10 +237,9 @@ def _extract_work_sessions(observations: Sequence[ActivityObservation]) -> list[
             current_session.append(obs)
         else:
             # Check if same category (allow continuation)
-            if (
-                normalize_stored_category(current_session[-1].activity_category)
-                == normalize_stored_category(obs.activity_category)
-            ):
+            if normalize_stored_category(
+                current_session[-1].activity_category
+            ) == normalize_stored_category(obs.activity_category):
                 current_session.append(obs)
             else:
                 # Category changed - end previous, start new
@@ -275,12 +277,14 @@ def _extract_context_switches(observations: Sequence[ActivityObservation]) -> li
         current_app = obs.application.casefold()
         if prev_app is not None and current_app != prev_app:
             was_productive = _classify_productivity(obs.activity_category) == "productive"
-            switches.append(ContextSwitch(
-                from_application=prev_app,
-                to_application=current_app,
-                at_time=obs.observed_at,
-                was_productive=was_productive,
-            ))
+            switches.append(
+                ContextSwitch(
+                    from_application=prev_app,
+                    to_application=current_app,
+                    at_time=obs.observed_at,
+                    was_productive=was_productive,
+                )
+            )
         prev_app = current_app
 
     return switches
@@ -299,22 +303,26 @@ def _extract_idle_periods(observations: Sequence[ActivityObservation]) -> list[I
             idle_accumulated += obs.duration_seconds
         else:
             if idle_start is not None and idle_accumulated >= 120:  # 2 minutes
-                periods.append(IdlePeriod(
-                    started_at=idle_start,
-                    ended_at=obs.observed_at,
-                    duration_seconds=idle_accumulated,
-                ))
+                periods.append(
+                    IdlePeriod(
+                        started_at=idle_start,
+                        ended_at=obs.observed_at,
+                        duration_seconds=idle_accumulated,
+                    )
+                )
             idle_start = None
             idle_accumulated = 0.0
 
     # Handle trailing idle
     if idle_start is not None and idle_accumulated >= 120:
         last_obs = observations[-1]
-        periods.append(IdlePeriod(
-            started_at=idle_start,
-            ended_at=last_obs.observed_at,
-            duration_seconds=idle_accumulated,
-        ))
+        periods.append(
+            IdlePeriod(
+                started_at=idle_start,
+                ended_at=last_obs.observed_at,
+                duration_seconds=idle_accumulated,
+            )
+        )
 
     return periods
 
@@ -341,9 +349,7 @@ def _compute_productivity_trend(
 
     # Average of previous days
     prev_ratios = [
-        d.productive_seconds / d.total_active_seconds
-        for d in recent
-        if d.total_active_seconds > 0
+        d.productive_seconds / d.total_active_seconds for d in recent if d.total_active_seconds > 0
     ]
     if not prev_ratios:
         return 0.0
@@ -459,8 +465,7 @@ def analytics_from_summary_payload(
     )
 
     has_explicit_buckets = any(
-        key in payload
-        for key in ("productive_seconds", "unproductive_seconds", "neutral_seconds")
+        key in payload for key in ("productive_seconds", "unproductive_seconds", "neutral_seconds")
     )
     if has_explicit_buckets:
         productive_seconds = _safe_float(payload.get("productive_seconds"), 0.0)
@@ -549,16 +554,12 @@ def analytics_from_summary_payload(
             if _classify_productivity(cat) == "productive" and dur > 0
         }
         most_productive_category = (
-            max(productive_cats.items(), key=lambda x: x[1])[0]
-            if productive_cats
-            else None
+            max(productive_cats.items(), key=lambda x: x[1])[0] if productive_cats else None
         )
 
     peak_hour_raw = _safe_int(payload.get("peak_productive_hour"), None)
     peak_productive_hour = (
-        peak_hour_raw
-        if peak_hour_raw is not None and 0 <= peak_hour_raw <= 23
-        else None
+        peak_hour_raw if peak_hour_raw is not None and 0 <= peak_hour_raw <= 23 else None
     )
 
     if "distraction_score" in payload:
@@ -648,9 +649,7 @@ def compute_rolling_history(
     avg_productive = (
         sum(d.productive_seconds for d in daily_analytics) / len(daily_analytics) / 3600
     )
-    avg_active = (
-        sum(d.total_active_seconds for d in daily_analytics) / len(daily_analytics) / 3600
-    )
+    avg_active = sum(d.total_active_seconds for d in daily_analytics) / len(daily_analytics) / 3600
 
     # Most productive/distracting categories
     cat_productive: dict[str, float] = defaultdict(float)
@@ -721,8 +720,10 @@ def generate_analytics_report(
         pct = dur / max(1, analytics.total_active_seconds) * 100
         classification = _classify_productivity(cat)
         marker = (
-            "✓" if classification == "productive"
-            else "✗" if classification == "unproductive"
+            "✓"
+            if classification == "productive"
+            else "✗"
+            if classification == "unproductive"
             else "·"
         )
         lines.append(f"  {marker} {cat}: {format_duration(dur)} ({pct:.1f}%)")

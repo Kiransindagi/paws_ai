@@ -94,9 +94,7 @@ class ActivityIntelligenceController(QObject):
         self._inference_revision = 0
         self._provider = provider or LocalAIProvider()
         self._classifier = classifier or ActivityClassifier()
-        self._analyzer = analyzer or ProductivityAnalyzer(
-            self._preferences.confidence_threshold
-        )
+        self._analyzer = analyzer or ProductivityAnalyzer(self._preferences.confidence_threshold)
         self._memory_probe = memory_probe
         if provider_manager is not None:
             self._provider_manager: AIProviderManager | None = provider_manager
@@ -111,9 +109,7 @@ class ActivityIntelligenceController(QObject):
             )
         else:
             self._provider_manager = None
-        self._queue: queue.Queue[tuple[int, ActivityObservation]] = queue.Queue(
-            maxsize=queue_limit
-        )
+        self._queue: queue.Queue[tuple[int, ActivityObservation]] = queue.Queue(maxsize=queue_limit)
         self._submission_lock = threading.Lock()
         self._monitoring_enabled = threading.Event()
         self._stop_requested = threading.Event()
@@ -295,8 +291,7 @@ class ActivityIntelligenceController(QObject):
             self._set_inference_status(
                 state="model_missing",
                 reason=(
-                    f"Model '{preferences.model_name}' is not installed "
-                    f"(installed: {installed})."
+                    f"Model '{preferences.model_name}' is not installed (installed: {installed})."
                 ),
                 model_name=preferences.model_name,
                 provider_available=True,
@@ -364,13 +359,11 @@ class ActivityIntelligenceController(QObject):
                 self._queue.put_nowait((observation_id, observation))
             except queue.Full:
                 logger.warning(
-                    "Activity classification queue is full; observation %s remains "
-                    "unclassified.",
+                    "Activity classification queue is full; observation %s remains unclassified.",
                     observation_id,
                 )
                 self.error_occurred.emit(
-                    "Activity classification queue is full; this observation was "
-                    "left unclassified."
+                    "Activity classification queue is full; this observation was left unclassified."
                 )
                 return False
         return True
@@ -397,10 +390,8 @@ class ActivityIntelligenceController(QObject):
                 or previous.allow_local_to_cloud_fallback
                 != preferences.allow_local_to_cloud_fallback
                 or endpoints_changed
-                or previous.ocr_classification_enabled
-                != preferences.ocr_classification_enabled
-                or previous.confidence_threshold
-                != preferences.confidence_threshold
+                or previous.ocr_classification_enabled != preferences.ocr_classification_enabled
+                or previous.confidence_threshold != preferences.confidence_threshold
             )
             if inference_settings_changed:
                 self._inference_revision += 1
@@ -424,8 +415,7 @@ class ActivityIntelligenceController(QObject):
                 self._provider_manager.cancel_current_request()
         if (
             previous.confidence_threshold != preferences.confidence_threshold
-            or previous.activity_insights_enabled
-            != preferences.activity_insights_enabled
+            or previous.activity_insights_enabled != preferences.activity_insights_enabled
         ):
             self._reset_context_requested.set()
         self._sync_inference_readiness(preferences, self.runtime_status)
@@ -446,9 +436,7 @@ class ActivityIntelligenceController(QObject):
         if self._thread.ident is not None:
             self._thread.join(timeout_seconds)
             if self._thread.is_alive():
-                logger.warning(
-                    "Activity intelligence is still stopping after cancellation."
-                )
+                logger.warning("Activity intelligence is still stopping after cancellation.")
             else:
                 self._reset_transient_context()
         else:
@@ -473,10 +461,7 @@ class ActivityIntelligenceController(QObject):
             except queue.Empty:
                 continue
             try:
-                if (
-                    self._monitoring_enabled.is_set()
-                    and not self._stop_requested.is_set()
-                ):
+                if self._monitoring_enabled.is_set() and not self._stop_requested.is_set():
                     try:
                         self._process_observation(observation_id, observation)
                     except (
@@ -492,8 +477,7 @@ class ActivityIntelligenceController(QObject):
                             observation_id,
                         )
                         self.error_occurred.emit(
-                            "Activity intelligence failed: "
-                            f"{type(error).__name__}."
+                            f"Activity intelligence failed: {type(error).__name__}."
                         )
             finally:
                 self._queue.task_done()
@@ -611,8 +595,7 @@ class ActivityIntelligenceController(QObject):
                 observation_id,
             )
             self.error_occurred.emit(
-                "Activity classification could not be saved: "
-                f"{type(error).__name__}."
+                f"Activity classification could not be saved: {type(error).__name__}."
             )
             return
         if not stored:
@@ -641,10 +624,7 @@ class ActivityIntelligenceController(QObject):
             )
             self.insights_updated.emit(insights)
             for event in pet_events:
-                if (
-                    not self._monitoring_enabled.is_set()
-                    or self._stop_requested.is_set()
-                ):
+                if not self._monitoring_enabled.is_set() or self._stop_requested.is_set():
                     break
                 self.pet_event_requested.emit(event)
 
@@ -665,11 +645,7 @@ class ActivityIntelligenceController(QObject):
             return fallback
         if observation.is_idle or observation.ocr_suppressed_sensitive:
             self._skipped_count += 1
-            reason = (
-                "observation_idle"
-                if observation.is_idle
-                else "ocr_suppressed_sensitive"
-            )
+            reason = "observation_idle" if observation.is_idle else "ocr_suppressed_sensitive"
             self._set_inference_status(
                 state="ready" if self.runtime_status.available else "unavailable",
                 reason=f"Skipped local inference ({reason}); rule result retained.",
@@ -729,9 +705,7 @@ class ActivityIntelligenceController(QObject):
             if not self._has_memory_headroom(model):
                 return fallback
 
-        self._next_inference_at = (
-            time.monotonic() + preferences.inference_interval_seconds
-        )
+        self._next_inference_at = time.monotonic() + preferences.inference_interval_seconds
         structured_input = self._classifier.model_input(
             observation,
             self._previous,
@@ -908,23 +882,16 @@ class ActivityIntelligenceController(QObject):
         self._previous = None
         self._classification_cache.clear()
         preferences, _ = self._preferences_snapshot()
-        self._analyzer = ProductivityAnalyzer(
-            preferences.confidence_threshold
-        )
+        self._analyzer = ProductivityAnalyzer(preferences.confidence_threshold)
 
     def _prune_transient_context(self) -> None:
         now = time.monotonic()
         if self._previous is not None:
-            elapsed = (
-                time.time()
-                - self._previous.observation.observed_at.timestamp()
-            )
+            elapsed = time.time() - self._previous.observation.observed_at.timestamp()
             if elapsed > 120 or elapsed < 0:
                 self._previous = None
         expired = [
-            key
-            for key, (expires_at, _) in self._classification_cache.items()
-            if expires_at <= now
+            key for key, (expires_at, _) in self._classification_cache.items() if expires_at <= now
         ]
         for key in expired:
             self._classification_cache.pop(key, None)
@@ -944,8 +911,7 @@ class ActivityIntelligenceController(QObject):
                 and self._preferences.model_name == preferences.model_name
                 and self._preferences.ocr_classification_enabled
                 == preferences.ocr_classification_enabled
-                and self._preferences.confidence_threshold
-                == preferences.confidence_threshold
+                and self._preferences.confidence_threshold == preferences.confidence_threshold
             )
 
     def _get_cached(self, fingerprint: str) -> ActivityClassification | None:
@@ -966,9 +932,7 @@ class ActivityIntelligenceController(QObject):
     ) -> None:
         now = time.monotonic()
         expired = [
-            key
-            for key, (expires_at, _) in self._classification_cache.items()
-            if expires_at <= now
+            key for key, (expires_at, _) in self._classification_cache.items() if expires_at <= now
         ]
         for key in expired:
             self._classification_cache.pop(key, None)

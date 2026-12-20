@@ -58,8 +58,10 @@ class DeleteOneDayTests(unittest.TestCase):
         self.assertIsNone(self.store.get_summary(DAY_A))
         self.assertIsNotNone(self.store.get_summary(DAY_B), "other day was deleted")
         self.assertEqual(
-            self._count("SELECT COUNT(*) FROM activity_observations WHERE local_date = ?",
-                        (DAY_B.isoformat(),)),
+            self._count(
+                "SELECT COUNT(*) FROM activity_observations WHERE local_date = ?",
+                (DAY_B.isoformat(),),
+            ),
             2,
         )
 

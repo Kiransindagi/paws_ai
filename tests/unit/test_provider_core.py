@@ -618,9 +618,7 @@ class OllamaProviderAndConfigTests(unittest.TestCase):
             ),
             self.assertRaises(OllamaModelNotFoundError) as ctx,
         ):
-            provider.generate(
-                AIRequest(model="missing", system_prompt="s", user_prompt="u")
-            )
+            provider.generate(AIRequest(model="missing", system_prompt="s", user_prompt="u"))
         self.assertIsInstance(ctx.exception, ModelNotFoundError)
         self.assertIsInstance(ctx.exception, LocalAIError)
 
@@ -634,9 +632,7 @@ class OllamaProviderAndConfigTests(unittest.TestCase):
             ),
             self.assertRaises(OllamaTimeoutError) as ctx_t,
         ):
-            provider.generate(
-                AIRequest(model="m", system_prompt="s", user_prompt="u")
-            )
+            provider.generate(AIRequest(model="m", system_prompt="s", user_prompt="u"))
         self.assertIsInstance(ctx_t.exception, RequestTimeoutError)
         self.assertIn("TimeoutError", str(ctx_t.exception))
 

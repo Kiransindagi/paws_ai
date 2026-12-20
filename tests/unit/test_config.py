@@ -45,32 +45,44 @@ class SettingsMonitoringTests(unittest.TestCase):
         )
 
     def test_invalid_monitoring_configuration_is_rejected(self) -> None:
-        with patch.dict(
-            os.environ,
-            {**_TEST_ENVIRONMENT, "PAWS_MONITORING_ENABLED": "sometimes"},
-            clear=True,
-        ), self.assertRaises(ValueError):
+        with (
+            patch.dict(
+                os.environ,
+                {**_TEST_ENVIRONMENT, "PAWS_MONITORING_ENABLED": "sometimes"},
+                clear=True,
+            ),
+            self.assertRaises(ValueError),
+        ):
             Settings.from_environment()
 
-        with patch.dict(
-            os.environ,
-            {**_TEST_ENVIRONMENT, "PAWS_CAPTURE_INTERVAL_SECONDS": "nan"},
-            clear=True,
-        ), self.assertRaises(ValueError):
+        with (
+            patch.dict(
+                os.environ,
+                {**_TEST_ENVIRONMENT, "PAWS_CAPTURE_INTERVAL_SECONDS": "nan"},
+                clear=True,
+            ),
+            self.assertRaises(ValueError),
+        ):
             Settings.from_environment()
 
-        with patch.dict(
-            os.environ,
-            {**_TEST_ENVIRONMENT, "PAWS_DETAIL_RETENTION_HOURS": "0"},
-            clear=True,
-        ), self.assertRaises(ValueError):
+        with (
+            patch.dict(
+                os.environ,
+                {**_TEST_ENVIRONMENT, "PAWS_DETAIL_RETENTION_HOURS": "0"},
+                clear=True,
+            ),
+            self.assertRaises(ValueError),
+        ):
             Settings.from_environment()
 
-        with patch.dict(
-            os.environ,
-            {**_TEST_ENVIRONMENT, "PAWS_MOVEMENT_SPEED": "nan"},
-            clear=True,
-        ), self.assertRaises(ValueError):
+        with (
+            patch.dict(
+                os.environ,
+                {**_TEST_ENVIRONMENT, "PAWS_MOVEMENT_SPEED": "nan"},
+                clear=True,
+            ),
+            self.assertRaises(ValueError),
+        ):
             Settings.from_environment()
 
 

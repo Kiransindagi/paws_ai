@@ -89,15 +89,9 @@ class _PersonalityProfile:
 
 
 _PERSONALITY_PROFILES = {
-    Personality.PLAYFUL: _PersonalityProfile(
-        (3.0, 6.0), (2.0, 4.0), (1.8, 3.0), 0.42, 1.08
-    ),
-    Personality.CALM: _PersonalityProfile(
-        (8.0, 14.0), (6.0, 10.0), (3.0, 6.0), 0.08, 0.82
-    ),
-    Personality.CURIOUS: _PersonalityProfile(
-        (4.0, 8.0), (3.0, 5.0), (2.0, 4.0), 0.28, 1.0
-    ),
+    Personality.PLAYFUL: _PersonalityProfile((3.0, 6.0), (2.0, 4.0), (1.8, 3.0), 0.42, 1.08),
+    Personality.CALM: _PersonalityProfile((8.0, 14.0), (6.0, 10.0), (3.0, 6.0), 0.08, 0.82),
+    Personality.CURIOUS: _PersonalityProfile((4.0, 8.0), (3.0, 5.0), (2.0, 4.0), 0.28, 1.0),
 }
 
 _BEHAVIOR_COOLDOWNS = {
@@ -161,9 +155,7 @@ class BehaviorController:
 
     @property
     def movement_speed_multiplier(self) -> float:
-        return _PERSONALITY_PROFILES[
-            self._preferences.personality
-        ].movement_speed_multiplier
+        return _PERSONALITY_PROFILES[self._preferences.personality].movement_speed_multiplier
 
     def idle_behavior_weights(self, now: float) -> dict[PetBehavior, int]:
         if self._preferences.animation_frequency == 0:
@@ -203,10 +195,7 @@ class BehaviorController:
             return
         if not was_enabled and not self._paused and self._visible:
             self._schedule_resume(now)
-        elif (
-            self._behavior is PetBehavior.SLEEPING
-            and not preferences.sleep_enabled
-        ):
+        elif self._behavior is PetBehavior.SLEEPING and not preferences.sleep_enabled:
             self._current_priority = BehaviorPriority.AUTONOMOUS
             self._priority_until = now
             self._force_behavior(PetBehavior.IDLE, now)
@@ -246,9 +235,7 @@ class BehaviorController:
         self._current_priority = priority
         state_duration = self._behavior_duration(behavior) if duration is None else duration
         self._priority_until = (
-            now + state_duration
-            if priority > BehaviorPriority.AUTONOMOUS
-            else now
+            now + state_duration if priority > BehaviorPriority.AUTONOMOUS else now
         )
         self._next_behavior_at = (
             math.inf if behavior is PetBehavior.WALKING else now + state_duration
@@ -315,9 +302,7 @@ class BehaviorController:
 
         profile = _PERSONALITY_PROFILES[self._preferences.personality]
         probability = (
-            profile.cursor_approach_probability
-            * self._preferences.interaction_sensitivity
-            / 100.0
+            profile.cursor_approach_probability * self._preferences.interaction_sensitivity / 100.0
         )
         self._cursor_approach_until = now + self._rng.uniform(18.0, 36.0)
         return self._rng.random() < probability
@@ -368,9 +353,7 @@ class BehaviorController:
             PetEventType.PRODUCTIVITY_SESSION_STARTED: PetBehavior.WORKING,
             PetEventType.PRODUCTIVITY_SESSION_COMPLETED: PetBehavior.IDLE,
             PetEventType.USER_INACTIVE: (
-                PetBehavior.SLEEPING
-                if self._preferences.sleep_enabled
-                else PetBehavior.IDLE
+                PetBehavior.SLEEPING if self._preferences.sleep_enabled else PetBehavior.IDLE
             ),
             PetEventType.BREAK_TIME: PetBehavior.CURIOUS,
             PetEventType.BREAK_SUGGESTED: PetBehavior.CURIOUS,
@@ -487,29 +470,19 @@ class BehaviorController:
         if behavior is PetBehavior.SITTING:
             return self._rng.uniform(4.0, 8.0)
 
-        state_interval = _PERSONALITY_PROFILES[
-            self._preferences.personality
-        ].state_duration
-        scale = self._frequency_scale(
-            self._preferences.animation_frequency
-        )
+        state_interval = _PERSONALITY_PROFILES[self._preferences.personality].state_duration
+        scale = self._frequency_scale(self._preferences.animation_frequency)
         return self._rng.uniform(*state_interval) * scale
 
     def _idle_interval(self) -> float:
-        interval = _PERSONALITY_PROFILES[
-            self._preferences.personality
-        ].idle_interval
-        scale = self._frequency_scale(
-            self._preferences.animation_frequency
-        )
+        interval = _PERSONALITY_PROFILES[self._preferences.personality].idle_interval
+        scale = self._frequency_scale(self._preferences.animation_frequency)
         return self._rng.uniform(*interval) * scale
 
     def _movement_delay(self) -> float:
         if self._preferences.movement_frequency == 0:
             return math.inf
-        interval = _PERSONALITY_PROFILES[
-            self._preferences.personality
-        ].movement_interval
+        interval = _PERSONALITY_PROFILES[self._preferences.personality].movement_interval
         scale = self._frequency_scale(self._preferences.movement_frequency)
         return self._rng.uniform(*interval) * scale
 
@@ -529,4 +502,3 @@ class BehaviorController:
         self._previous_behavior = previous if previous is not behavior else None
         self._behavior = behavior
         self._state_started_at = now
-

@@ -188,8 +188,10 @@ class AIProviderManager:
     ) -> ProviderHealth:
         """Check provider health without making outbound calls when blocked by policy."""
         target_id = (
-            self.policy.primary_provider_id if provider_id is None else provider_id
-        ).strip().lower()
+            (self.policy.primary_provider_id if provider_id is None else provider_id)
+            .strip()
+            .lower()
+        )
         try:
             provider = self.validate_provider_access(target_id)
         except AIProviderError as error:
@@ -225,8 +227,8 @@ class AIProviderManager:
             policy = self._policy
         explicit_target = provider_id is not None
         target_id = (
-            policy.primary_provider_id if provider_id is None else provider_id
-        ).strip().lower()
+            (policy.primary_provider_id if provider_id is None else provider_id).strip().lower()
+        )
 
         try:
             return self._dispatch_generate(
@@ -374,8 +376,10 @@ class AIProviderManager:
     ) -> EmbeddingResponse:
         """Route an embedding request after enforcing privacy and capability checks."""
         target_id = (
-            self.policy.primary_provider_id if provider_id is None else provider_id
-        ).strip().lower()
+            (self.policy.primary_provider_id if provider_id is None else provider_id)
+            .strip()
+            .lower()
+        )
         provider = self.validate_provider_access(target_id)
         if not provider.capabilities.embeddings:
             raise CapabilityNotSupportedError(

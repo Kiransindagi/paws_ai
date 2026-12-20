@@ -122,6 +122,7 @@ def main() -> int:
         sensitive_terms=settings.sensitive_title_terms,
         excluded_processes=settings.excluded_processes,
     )
+
     def _cancel_active_summary_requests() -> None:
         provider_manager.cancel_current_request()
         ollama_provider.cancel_current_request()
@@ -160,9 +161,7 @@ def main() -> int:
             )
             return
         pet.apply_preferences(updated_preferences)
-        tray.set_movement_available(
-            updated_preferences.autonomous_behavior_enabled
-        )
+        tray.set_movement_available(updated_preferences.autonomous_behavior_enabled)
         tray.set_movement_enabled(pet.movement_enabled)
 
     def show_local_ai_settings() -> None:
@@ -240,9 +239,7 @@ def main() -> int:
 
     tray = PetTray(
         toggle_callback=lambda: pet.setVisible(not pet.isVisible()),
-        movement_callback=lambda: pet.set_movement_enabled(
-            not pet.movement_enabled
-        ),
+        movement_callback=lambda: pet.set_movement_enabled(not pet.movement_enabled),
         quit_callback=app.quit,
         monitoring_callback=monitoring.set_enabled,
         settings_callback=show_pet_settings,
@@ -261,9 +258,7 @@ def main() -> int:
         tray.show()
     else:
         tray.set_monitoring_available(False)
-        logger.warning(
-            "System tray is unavailable; activity monitoring will remain disabled."
-        )
+        logger.warning("System tray is unavailable; activity monitoring will remain disabled.")
     monitoring.monitoring_changed.connect(tray.set_monitoring_enabled)
     monitoring.error_occurred.connect(tray.show_monitoring_error)
     intelligence.error_occurred.connect(tray.show_intelligence_error)

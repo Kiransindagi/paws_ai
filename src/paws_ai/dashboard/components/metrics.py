@@ -138,9 +138,7 @@ class HeroOverviewCard(QFrame):
             self,
         )
         self._subline.setWordWrap(True)
-        self._subline.setStyleSheet(
-            "color: #D1D5DB; font-size: 12px; background: transparent;"
-        )
+        self._subline.setStyleSheet("color: #D1D5DB; font-size: 12px; background: transparent;")
         title_col.addWidget(self._caption)
         title_col.addWidget(self._headline)
         title_col.addWidget(self._subline)

@@ -49,14 +49,10 @@ def build_daily_summary(
 ) -> DailySummary:
     """Build a deterministic daily summary with persisted analytics metrics."""
     active_seconds = sum(
-        observation.duration_seconds
-        for observation in observations
-        if not observation.is_idle
+        observation.duration_seconds for observation in observations if not observation.is_idle
     )
     idle_seconds = sum(
-        observation.duration_seconds
-        for observation in observations
-        if observation.is_idle
+        observation.duration_seconds for observation in observations if observation.is_idle
     )
     categories: defaultdict[str, float] = defaultdict(float)
     for observation in observations:
@@ -65,9 +61,7 @@ def build_daily_summary(
             categories[normalized] += observation.duration_seconds
 
     computed_analytics = (
-        analytics
-        if analytics is not None
-        else compute_daily_analytics(summary_date, observations)
+        analytics if analytics is not None else compute_daily_analytics(summary_date, observations)
     )
     category_totals = dict(categories)
     payload: dict[str, object] = {
@@ -92,6 +86,7 @@ def build_daily_summary(
         observation_count=len(observations),
         payload=payload,
     )
+
 
 RECOMMENDATION_KEYS = (
     "achievements",
@@ -182,9 +177,7 @@ class SummaryPrompt:
                 " Use historical_memory_context only for comparison; clearly distinguish "
                 "today's measured analytics from past summaries and never fabricate history."
             )
-        user = "Aggregate data:\n" + json.dumps(
-            aggregate, ensure_ascii=True, separators=(",", ":")
-        )
+        user = "Aggregate data:\n" + json.dumps(aggregate, ensure_ascii=True, separators=(",", ":"))
         return system, user
 
 
@@ -262,8 +255,7 @@ def build_summary_with_optional_ai(
                 )[:3]
             ]
             query_text = (
-                "productivity summary focus pattern distraction "
-                + " ".join(top_cats)
+                "productivity summary focus pattern distraction " + " ".join(top_cats)
             ).strip()
             try:
                 memory_context = memory_service.retrieve(
@@ -365,6 +357,7 @@ def _with_payload(base: DailySummary, payload: dict[str, object]) -> DailySummar
 
 
 # --- Local deterministic fallback summary (no AI required) ---
+
 
 def build_local_summary(
     summary_date: date,

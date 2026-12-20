@@ -161,9 +161,7 @@ class DashboardAsyncWorkerTests(unittest.TestCase):
             ):
                 monitoring.is_enabled = True
                 monitoring.monitoring_changed.emit(True)
-                self.assertTrue(
-                    self._pump_until(lambda: not window._worker_manager.is_refreshing)
-                )
+                self.assertTrue(self._pump_until(lambda: not window._worker_manager.is_refreshing))
         finally:
             window.close()
 
@@ -199,14 +197,10 @@ class DashboardAsyncWorkerTests(unittest.TestCase):
             # Pretend request #5 is already the latest.
             manager._latest_snapshot_request_id = 5
             stale = self.data.snapshot(TODAY)
-            manager._on_snapshot_ready(
-                SnapshotResult(snapshot=stale, today=TODAY, request_id=3)
-            )
+            manager._on_snapshot_ready(SnapshotResult(snapshot=stale, today=TODAY, request_id=3))
             self.assertEqual(received, [])
 
-            manager._on_snapshot_ready(
-                SnapshotResult(snapshot=stale, today=TODAY, request_id=5)
-            )
+            manager._on_snapshot_ready(SnapshotResult(snapshot=stale, today=TODAY, request_id=5))
             self.assertEqual(received, [stale.detail_observation_count])
         finally:
             manager.shutdown()
@@ -221,9 +215,7 @@ class DashboardAsyncWorkerTests(unittest.TestCase):
             window._sidebar.setCurrentRow(1)  # Activity page
             window.refresh()
             self.assertEqual(window._sidebar.currentRow(), 1)
-            self.assertTrue(
-                self._pump_until(lambda: not window._worker_manager.is_refreshing)
-            )
+            self.assertTrue(self._pump_until(lambda: not window._worker_manager.is_refreshing))
             self.assertEqual(window._sidebar.currentRow(), 1)
         finally:
             window.close()

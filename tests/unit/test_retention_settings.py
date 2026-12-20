@@ -99,8 +99,9 @@ class RetentionPrecedenceTests(unittest.TestCase):
 class RetentionPersistenceTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
-        self.ini = QSettings(str(Path(self._tmp.name) / "retention.ini"),
-                             QSettings.Format.IniFormat)
+        self.ini = QSettings(
+            str(Path(self._tmp.name) / "retention.ini"), QSettings.Format.IniFormat
+        )
         self.store = RetentionSettingsStore(self.ini)
 
     def tearDown(self) -> None:

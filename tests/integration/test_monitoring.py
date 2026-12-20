@@ -211,9 +211,7 @@ class ForegroundWindowTests(unittest.TestCase):
                 "paws_ai.monitoring.capture.windows.win32gui.GetForegroundWindow",
                 return_value=0,
             ),
-            patch(
-                "paws_ai.monitoring.capture.windows.win32gui.GetWindowText"
-            ) as get_title,
+            patch("paws_ai.monitoring.capture.windows.win32gui.GetWindowText") as get_title,
         ):
             self.assertIsNone(provider.get_active_window())
 
@@ -325,9 +323,7 @@ class ExclusionPolicyTests(unittest.TestCase):
             "sensitive window title",
         )
         self.assertEqual(
-            self.policy.exclusion_reason(
-                WindowContext("Unknown", "unknown.exe", "Vault")
-            ),
+            self.policy.exclusion_reason(WindowContext("Unknown", "unknown.exe", "Vault")),
             "sensitive window title",
         )
         self.assertEqual(self.policy.exclusion_reason(locked), "lock screen")
@@ -343,9 +339,7 @@ class OCRPipelineTests(unittest.TestCase):
         self.frame = CapturedFrame(bytes([0, 0, 0, 255] * 4), 2, 2, 0, 0)
 
     def test_extracts_local_text_and_mean_confidence(self) -> None:
-        processor = OCRProcessor(
-            _FakeRecognizer(["A local heading", "A paragraph"], [0.8, 1.0])
-        )
+        processor = OCRProcessor(_FakeRecognizer(["A local heading", "A paragraph"], [0.8, 1.0]))
 
         result = processor.process(self.frame)
 
@@ -353,9 +347,7 @@ class OCRPipelineTests(unittest.TestCase):
         self.assertAlmostEqual(result.confidence, 0.9)
 
     def test_suppresses_ocr_text_when_sensitive_fields_are_detected(self) -> None:
-        processor = OCRProcessor(
-            _FakeRecognizer(["Username", "Password", "sample-secret"])
-        )
+        processor = OCRProcessor(_FakeRecognizer(["Username", "Password", "sample-secret"]))
 
         result = processor.process(self.frame)
 

@@ -32,9 +32,7 @@ class ProductivityAnalyzer:
         if max_observations <= 0 or minimum_session_observations <= 0:
             raise ValueError("Observation limits must be positive.")
         self._confidence_threshold = confidence_threshold
-        self._samples: deque[ClassifiedObservation] = deque(
-            maxlen=max_observations
-        )
+        self._samples: deque[ClassifiedObservation] = deque(maxlen=max_observations)
         self._minimum_session_observations = minimum_session_observations
         self._focus_category: ActivityCategory | None = None
         self._focus_started_at: datetime | None = None
@@ -84,12 +82,7 @@ class ProductivityAnalyzer:
                 if self._focus_last_at is None
                 else (observation.observed_at - self._focus_last_at).total_seconds()
             )
-            if (
-                self._focus_started_at is None
-                or category_changed
-                or gap is None
-                or gap > 120
-            ):
+            if self._focus_started_at is None or category_changed or gap is None or gap > 120:
                 if self._focus_active:
                     events.append(PetEvent(PetEventType.PRODUCTIVITY_SESSION_COMPLETED))
                 self._start_focus(observation, classification.category)
@@ -202,8 +195,7 @@ class ProductivityAnalyzer:
                 ):
                     category = classification.category.value
                     durations[category] = (
-                        durations.get(category, 0.0)
-                        + observation.duration_seconds
+                        durations.get(category, 0.0) + observation.duration_seconds
                     )
                 else:
                     unknown_seconds += observation.duration_seconds
@@ -218,8 +210,7 @@ class ProductivityAnalyzer:
 
         if len(recent_samples) > 1:
             recent_switches = sum(
-                left.observation.application.casefold()
-                != right.observation.application.casefold()
+                left.observation.application.casefold() != right.observation.application.casefold()
                 for left, right in zip(recent_samples, recent_samples[1:], strict=False)
             )
 
@@ -229,13 +220,9 @@ class ProductivityAnalyzer:
             category_durations_seconds=durations,
             total_active_seconds=total_active_seconds,
             productive_session_count=self._productive_session_count,
-            current_focus_seconds=(
-                self._focus_duration(now) if self._focus_active else 0.0
-            ),
+            current_focus_seconds=(self._focus_duration(now) if self._focus_active else 0.0),
             application_switch_count=switches,
-            frequent_application_switching=(
-                len(recent_samples) >= 5 and recent_switches >= 4
-            ),
+            frequent_application_switching=(len(recent_samples) >= 5 and recent_switches >= 4),
             potential_distraction_seconds=distraction_seconds,
             inactive_seconds=inactive_seconds,
             unknown_seconds=unknown_seconds,
@@ -257,8 +244,7 @@ class ProductivityAnalyzer:
             while next_index < len(samples):
                 candidate = samples[next_index]
                 gap = (
-                    candidate.observation.observed_at
-                    - segment[-1].observation.observed_at
+                    candidate.observation.observed_at - segment[-1].observation.observed_at
                 ).total_seconds()
                 if (
                     gap > 120
