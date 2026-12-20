@@ -53,9 +53,11 @@ class PetStudioPage(QScrollArea):
             self.pet_personality.addItem(personality.value.title(), personality)
         form.addRow("Personality", self.pet_personality)
 
+        self.pet_enabled = QCheckBox("Show 3D desktop pet on startup", prefs_card)
         self.pet_autonomous = QCheckBox("Autonomous movement & idle animations", prefs_card)
         self.pet_cursor = QCheckBox("React to cursor hover & clicks", prefs_card)
         self.pet_sleep = QCheckBox("Allow sleep state when idle", prefs_card)
+        form.addRow("", self.pet_enabled)
         form.addRow("", self.pet_autonomous)
         form.addRow("", self.pet_cursor)
         form.addRow("", self.pet_sleep)
@@ -105,6 +107,7 @@ class PetStudioPage(QScrollArea):
         index = self.pet_personality.findData(prefs.personality)
         if index >= 0:
             self.pet_personality.setCurrentIndex(index)
+        self.pet_enabled.setChecked(prefs.pet_enabled)
         self.pet_autonomous.setChecked(prefs.autonomous_behavior_enabled)
         self.pet_cursor.setChecked(prefs.cursor_interaction_enabled)
         self.pet_sleep.setChecked(prefs.sleep_enabled)
@@ -125,4 +128,5 @@ class PetStudioPage(QScrollArea):
             autonomous_behavior_enabled=self.pet_autonomous.isChecked(),
             cursor_interaction_enabled=self.pet_cursor.isChecked(),
             sleep_enabled=self.pet_sleep.isChecked(),
+            pet_enabled=self.pet_enabled.isChecked(),
         )

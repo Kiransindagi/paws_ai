@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 from PySide6.QtCore import Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QCloseEvent, QColor, QMouseEvent
-from PySide6.QtWebEngineCore import QWebEngineSettings
+from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
 from paws_ai.core.paths import renderer_web_dir
@@ -17,6 +17,25 @@ from paws_ai.core.paths import renderer_web_dir
 logger = logging.getLogger(__name__)
 
 _WEB_ROOT = renderer_web_dir()
+_DEFAULT_LOAD_TIMEOUT_MS = 15_000
+
+
+class _PetWebEnginePage(QWebEnginePage):
+    """WebEngine page that forwards JS console diagnostics to Python logging."""
+
+    def javaScriptConsoleMessage(  # noqa: N802
+        self,
+        level: QWebEnginePage.JavaScriptConsoleMessageLevel,
+        message: str,
+        lineNumber: int,  # noqa: N803
+        sourceID: str,  # noqa: N803
+    ) -> None:
+        if level == QWebEnginePage.JavaScriptConsoleMessageLevel.ErrorMessageLevel:
+            logger.error("Pet renderer JS error (%s:%d): %s", sourceID, lineNumber, message)
+        elif level == QWebEnginePage.JavaScriptConsoleMessageLevel.WarningMessageLevel:
+            logger.warning("Pet renderer JS warning (%s:%d): %s", sourceID, lineNumber, message)
+        else:
+            logger.debug("Pet renderer JS (%s:%d): %s", sourceID, lineNumber, message)
 
 
 class _RendererAssetHandler(BaseHTTPRequestHandler):
@@ -75,7 +94,13 @@ class PetModelView(QWebEngineView):
     model_loaded = Signal()
     model_failed = Signal(str)
 
-    def __init__(self, model_path: Path, parent=None) -> None:
+    def __init__(
+        self,
+        model_path: Path,
+        parent=None,
+        *,
+        load_timeout_ms: int = _DEFAULT_LOAD_TIMEOUT_MS,
+    ) -> None:
         super().__init__(parent)
         self.model_path = model_path.resolve()
         if not self.model_path.is_file():
@@ -110,6 +135,7 @@ class PetModelView(QWebEngineView):
         self._page_loaded = False
         self._model_loaded = False
         self._failure_reported = False
+        self._last_error = ""
         self._animation_enabled = False
         self._latest_pose = (0.0, 0.0, 0.0)
         self._latest_behavior = "idle"
@@ -118,23 +144,43 @@ class PetModelView(QWebEngineView):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setStyleSheet("background: transparent; border: 0;")
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
+        page = _PetWebEnginePage(self)
+        self.setPage(page)
         self.settings().setAttribute(
             QWebEngineSettings.WebAttribute.WebGLEnabled,
             True,
         )
-        self.page().setBackgroundColor(QColor(0, 0, 0, 0))
+        page.setBackgroundColor(QColor(0, 0, 0, 0))
+        page.renderProcessTerminated.connect(self._on_render_process_terminated)
 
         self._status_timer = QTimer(self)
         self._status_timer.setInterval(250)
         self._status_timer.timeout.connect(self._check_model_status)
+        self._load_timeout_timer = QTimer(self)
+        self._load_timeout_timer.setSingleShot(True)
+        self._load_timeout_timer.setInterval(max(1, int(load_timeout_ms)))
+        self._load_timeout_timer.timeout.connect(self._on_load_timeout)
         self.loadFinished.connect(self._on_page_loaded)
 
         port = self._asset_server.server_address[1]
+        self._load_timeout_timer.start()
         self.setUrl(QUrl(f"http://127.0.0.1:{port}/index.html"))
 
     @property
     def is_model_loaded(self) -> bool:
         return self._model_loaded
+
+    @property
+    def is_failed(self) -> bool:
+        return self._failure_reported
+
+    @property
+    def last_error(self) -> str:
+        return self._last_error
+
+    @property
+    def is_shutdown(self) -> bool:
+        return self._server_stopped
 
     def set_pose(
         self,
@@ -194,17 +240,38 @@ class PetModelView(QWebEngineView):
             if self._model_loaded:
                 return
             self._status_timer.stop()
+            timeout_timer = getattr(self, "_load_timeout_timer", None)
+            if timeout_timer is not None:
+                timeout_timer.stop()
             self._model_loaded = True
             logger.info("Three.js loaded the GLB model: %s", self.model_path)
             self.model_loaded.emit()
         elif status.startswith("error:"):
             self._fail(status.removeprefix("error:"))
 
+    def _on_load_timeout(self) -> None:
+        if self._model_loaded or self._server_stopped or self._failure_reported:
+            return
+        self._fail("3D model renderer timed out while initializing.")
+
+    def _on_render_process_terminated(
+        self,
+        _status: object,
+        exit_code: int,
+    ) -> None:
+        if self._server_stopped:
+            return
+        self._fail(f"3D renderer process terminated (code={exit_code}).")
+
     def _fail(self, message: str) -> None:
         if self._failure_reported:
             return
         self._failure_reported = True
+        self._last_error = message
         self._status_timer.stop()
+        timeout_timer = getattr(self, "_load_timeout_timer", None)
+        if timeout_timer is not None:
+            timeout_timer.stop()
         logger.error("3D renderer error: %s", message)
         self.model_failed.emit(message)
 
@@ -218,6 +285,12 @@ class PetModelView(QWebEngineView):
             )
         self._server_stopped = True
         self._status_timer.stop()
+        timeout_timer = getattr(self, "_load_timeout_timer", None)
+        if timeout_timer is not None:
+            timeout_timer.stop()
+        set_url = getattr(self, "setUrl", None)
+        if callable(set_url):
+            set_url(QUrl("about:blank"))
         self._asset_server.shutdown()
         self._asset_server.server_close()
         self._asset_thread.join(timeout=2)

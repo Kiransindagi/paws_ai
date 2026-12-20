@@ -32,6 +32,7 @@ class Settings:
     quit_hotkey: str = "<ctrl>+<alt>+q"
     movement_speed: float = 85.0
     movement_interval_ms: int = 16
+    pet_enabled: bool = True
     monitoring_enabled: bool = False
     capture_interval_seconds: float = 5.0
     max_capture_interval_seconds: float = 60.0
@@ -86,6 +87,7 @@ class Settings:
             movement_interval_ms=int(
                 os.getenv("PAWS_MOVEMENT_INTERVAL_MS", cls.movement_interval_ms)
             ),
+            pet_enabled=_parse_bool("PAWS_PET_ENABLED", True),
             monitoring_enabled=_parse_bool("PAWS_MONITORING_ENABLED", False),
             capture_interval_seconds=float(os.getenv("PAWS_CAPTURE_INTERVAL_SECONDS", "5")),
             max_capture_interval_seconds=float(

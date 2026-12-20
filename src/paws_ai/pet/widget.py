@@ -3,7 +3,7 @@ import math
 import random
 import time
 
-from PySide6.QtCore import QPoint, QRect, Qt, QTimer, Slot
+from PySide6.QtCore import QPoint, QRect, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import (
     QCloseEvent,
     QCursor,
@@ -28,6 +28,8 @@ logger = logging.getLogger(__name__)
 class PetWidget(QWidget):
     """A transparent, draggable desktop pet that wanders around its screen."""
 
+    renderer_failed = Signal(str)
+
     def __init__(
         self,
         movement_speed: float,
@@ -47,8 +49,13 @@ class PetWidget(QWidget):
         self._behavior_controller = BehaviorController(
             preferences=self._preferences,
         )
+        self._renderer_failed = False
+        self._renderer_error = ""
+        self._renderer_shutdown = False
+        self._desired_visible = False
 
-        model_path = pet_model_path()
+        self._model_path = pet_model_path()
+        self.setWindowTitle("PAWS AI 3D Pet")
         self.setFixedSize(190, 190)
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -58,9 +65,7 @@ class PetWidget(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setMouseTracking(True)
 
-        self._renderer = PetModelView(model_path, self)
-        self._renderer.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self._renderer.setGeometry(self.rect())
+        self._renderer = self._create_renderer()
 
         self._movement_timer = QTimer(self)
         self._movement_timer.setInterval(movement_interval_ms)
@@ -74,6 +79,101 @@ class PetWidget(QWidget):
 
         self._place_initially()
         self._render_pose()
+
+    def _create_renderer(self) -> PetModelView:
+        renderer = PetModelView(self._model_path, self)
+        renderer.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        renderer.setGeometry(self.rect())
+        loaded_sig = getattr(renderer, "model_loaded", None)
+        if loaded_sig is not None and hasattr(loaded_sig, "connect"):
+            loaded_sig.connect(self._on_renderer_loaded)
+        failed_sig = getattr(renderer, "model_failed", None)
+        if failed_sig is not None and hasattr(failed_sig, "connect"):
+            failed_sig.connect(self._on_renderer_failed)
+        return renderer
+
+    def _recreate_renderer(self) -> None:
+        old_renderer = self._renderer
+        old_renderer.hide()
+        old_renderer.setParent(None)
+        old_renderer.deleteLater()
+        self._renderer_shutdown = False
+        self._renderer_failed = False
+        self._renderer_error = ""
+        self._renderer = self._create_renderer()
+        self._renderer.show()
+        self._render_pose()
+
+    @property
+    def is_renderer_healthy(self) -> bool:
+        return not self._renderer_failed and not self._renderer_shutdown
+
+    @property
+    def last_renderer_error(self) -> str:
+        return self._renderer_error
+
+    @property
+    def desired_visible(self) -> bool:
+        return self._desired_visible
+
+    def _on_renderer_loaded(self) -> None:
+        if self._renderer_failed or self._renderer_shutdown:
+            return
+        if self._desired_visible:
+            super().setVisible(True)
+            self._render_pose()
+
+    def _on_renderer_failed(self, message: str) -> None:
+        self._renderer_failed = True
+        self._renderer_error = message
+        self._desired_visible = False
+        self._movement_timer.stop()
+        self._animation_timer.stop()
+        if self.isVisible():
+            super().setVisible(False)
+        logger.error("PetWidget hiding due to renderer failure: %s", message)
+        self.renderer_failed.emit(message)
+
+    def request_show_when_ready(self) -> bool:
+        """Show the pet once the 3D renderer is loaded; never display an empty popup."""
+        if self._renderer_failed:
+            logger.warning("Cannot show pet because renderer failed: %s", self._renderer_error)
+            self.renderer_failed.emit(self._renderer_error)
+            return False
+        if self._renderer_shutdown:
+            self._recreate_renderer()
+        self._desired_visible = True
+        if getattr(self._renderer, "is_model_loaded", True):
+            super().setVisible(True)
+            self._render_pose()
+        return True
+
+    def setVisible(self, visible: bool) -> None:  # noqa: N802
+        if not visible:
+            self._desired_visible = False
+            super().setVisible(False)
+            return
+        if self._renderer_failed:
+            logger.warning(
+                "Refusing to show pet because renderer failed: %s",
+                self._renderer_error,
+            )
+            return
+        if self._renderer_shutdown:
+            self._recreate_renderer()
+            self._desired_visible = True
+            if getattr(self._renderer, "is_model_loaded", True):
+                super().setVisible(True)
+            return
+        self._desired_visible = True
+        super().setVisible(True)
+
+    def toggle_visibility(self) -> bool:
+        """Toggle pet visibility safely without leaving an empty popup visible."""
+        if self.isVisible() or self._desired_visible:
+            self.setVisible(False)
+            return False
+        return self.request_show_when_ready()
 
     @property
     def movement_enabled(self) -> bool:
@@ -348,6 +448,9 @@ class PetWidget(QWidget):
         super().mouseReleaseEvent(event)
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        self._desired_visible = False
+        self._movement_timer.stop()
         self._animation_timer.stop()
         self._renderer.shutdown()
+        self._renderer_shutdown = True
         super().closeEvent(event)

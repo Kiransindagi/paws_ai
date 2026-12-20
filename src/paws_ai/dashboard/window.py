@@ -688,7 +688,12 @@ class DashboardWindow(QMainWindow):
             self._nav_rail.sidebar.setCurrentRow(5)
 
     def _toggle_pet_visibility(self) -> None:
-        if self._pet is not None:
+        if self._pet is None:
+            return
+        toggle_fn = getattr(self._pet, "toggle_visibility", None)
+        if callable(toggle_fn):
+            toggle_fn()
+        else:
             self._pet.setVisible(not self._pet.isVisible())
 
     def _save_pet_preferences(self) -> None:

@@ -17,6 +17,7 @@ class PetPreferences:
     movement_frequency: int = 60
     sleep_enabled: bool = True
     interaction_sensitivity: int = 75
+    pet_enabled: bool = True
 
     def __post_init__(self) -> None:
         if not isinstance(self.personality, Personality):
@@ -33,6 +34,7 @@ class PetPreferences:
             "autonomous_behavior_enabled",
             "cursor_interaction_enabled",
             "sleep_enabled",
+            "pet_enabled",
         ):
             if not isinstance(getattr(self, name), bool):
                 raise ValueError(f"{name} must be a bool")

@@ -141,6 +141,15 @@ class PetTray:
                 8000,
             )
 
+    def show_pet_error(self, message: str) -> None:
+        if self.icon.isVisible():
+            self.icon.showMessage(
+                "PAWS AI 3D Pet",
+                message,
+                QSystemTrayIcon.MessageIcon.Warning,
+                8000,
+            )
+
     def _on_activated(self, reason: object) -> None:
         reason_name = getattr(reason, "name", str(reason))
         logger.info("tray icon_activated reason=%s", reason_name)

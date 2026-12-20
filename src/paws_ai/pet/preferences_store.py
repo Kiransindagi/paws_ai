@@ -18,6 +18,7 @@ class PetPreferencesStore:
         "movement_frequency": "pet/movementFrequency",
         "sleep_enabled": "pet/sleepEnabled",
         "interaction_sensitivity": "pet/interactionSensitivity",
+        "pet_enabled": "pet/enabled",
     }
 
     def __init__(self, settings: QSettings | None = None) -> None:
@@ -64,6 +65,10 @@ class PetPreferencesStore:
                 "interaction_sensitivity",
                 defaults.interaction_sensitivity,
             ),
+            pet_enabled=self._read_bool(
+                "pet_enabled",
+                defaults.pet_enabled,
+            ),
         )
 
     def save(self, preferences: PetPreferences) -> None:
@@ -75,6 +80,7 @@ class PetPreferencesStore:
             "movement_frequency": preferences.movement_frequency,
             "sleep_enabled": preferences.sleep_enabled,
             "interaction_sensitivity": preferences.interaction_sensitivity,
+            "pet_enabled": preferences.pet_enabled,
         }
         for name, value in values.items():
             self._settings.setValue(self._KEYS[name], value)

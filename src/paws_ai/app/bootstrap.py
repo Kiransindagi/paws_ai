@@ -1,11 +1,17 @@
+import contextlib
+import ctypes
 import logging
+import os
 import sys
+import tempfile
+from pathlib import Path
 
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QMessageBox,
     QSystemTrayIcon,
+    QWidget,
 )
 
 from paws_ai.app.hotkeys import GlobalHotkeys
@@ -35,12 +41,87 @@ from paws_ai.storage.retention_settings import RetentionSettingsStore, resolve_r
 
 logger = logging.getLogger(__name__)
 
+_ERROR_ALREADY_EXISTS = 183
+_DEFAULT_MUTEX_NAME = "Global\\PAWS_AI_SingleInstance_Mutex"
+
+
+class SingleInstanceGuard:
+    """Prevents duplicate PAWS AI instances (duplicate pet, renderer, and tray icons)."""
+
+    def __init__(self, name: str = _DEFAULT_MUTEX_NAME) -> None:
+        self._name = name
+        self._mutex_handle: int | None = None
+        self._lock_file: object | None = None
+        self._acquired = False
+
+    @property
+    def acquired(self) -> bool:
+        return self._acquired
+
+    def acquire(self) -> bool:
+        if self._acquired:
+            return True
+        if sys.platform == "win32":
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            handle = kernel32.CreateMutexW(None, False, self._name)
+            if not handle:
+                logger.warning("Could not create single-instance mutex %s.", self._name)
+                return False
+            last_error = ctypes.get_last_error()
+            if last_error == _ERROR_ALREADY_EXISTS:
+                kernel32.CloseHandle(handle)
+                return False
+            self._mutex_handle = int(handle)
+            self._acquired = True
+            return True
+
+        lock_path = Path(tempfile.gettempdir()) / f"{self._name.replace(chr(92), '_')}.lock"
+        try:
+            import fcntl
+
+            handle_file = lock_path.open("a+")
+            fcntl.flock(handle_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self._lock_file = handle_file
+            self._acquired = True
+            return True
+        except OSError:
+            return False
+
+    def release(self) -> None:
+        if not self._acquired:
+            return
+        self._acquired = False
+        if sys.platform == "win32" and self._mutex_handle is not None:
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.CloseHandle(self._mutex_handle)
+            self._mutex_handle = None
+        elif self._lock_file is not None:
+            with contextlib.suppress(OSError):
+                self._lock_file.close()  # type: ignore[attr-defined]
+            self._lock_file = None
+
 
 def main() -> int:
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
+    allow_multiple = os.getenv("PAWS_ALLOW_MULTIPLE_INSTANCES", "").strip().casefold() in {
+        "1",
+        "true",
+        "yes",
+    }
+    instance_guard = SingleInstanceGuard()
+    if not allow_multiple and not instance_guard.acquire():
+        logger.info("Another PAWS AI instance is already running; exiting duplicate launch.")
+        return 0
+    try:
+        return _run_app(instance_guard)
+    finally:
+        instance_guard.release()
+
+
+def _run_app(_instance_guard: SingleInstanceGuard) -> int:
     try:
         settings = Settings.from_environment()
     except (TypeError, ValueError):
@@ -85,8 +166,6 @@ def main() -> int:
         settings.movement_interval_ms,
         preferences,
     )
-    pet.show()
-    app.aboutToQuit.connect(pet.close)
 
     credential_store = default_credential_store()
     try:
@@ -144,8 +223,14 @@ def main() -> int:
     monitoring.monitoring_changed.connect(intelligence.set_monitoring_enabled)
     intelligence.pet_event_requested.connect(pet.dispatch_pet_event)
 
+    def _dialog_parent() -> QWidget | None:
+        existing = dashboard_holder["window"]
+        if existing is not None and existing.isVisible():
+            return existing
+        return None
+
     def show_pet_settings() -> None:
-        dialog = PetSettingsDialog(preferences_store.load(), pet)
+        dialog = PetSettingsDialog(preferences_store.load(), _dialog_parent())
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         updated_preferences = dialog.preferences()
@@ -154,13 +239,17 @@ def main() -> int:
         except OSError:
             logger.exception("Could not save pet preferences.")
             QMessageBox.warning(
-                pet,
+                _dialog_parent(),
                 "PAWS AI settings",
                 "The pet settings could not be saved. Check that the application "
                 "settings file is writable.",
             )
             return
         pet.apply_preferences(updated_preferences)
+        if settings.pet_enabled and updated_preferences.pet_enabled:
+            pet.request_show_when_ready()
+        else:
+            pet.setVisible(False)
         tray.set_movement_available(updated_preferences.autonomous_behavior_enabled)
         tray.set_movement_enabled(pet.movement_enabled)
 
@@ -181,7 +270,7 @@ def main() -> int:
         dialog = LocalAISettingsDialog(
             intelligence_settings_store.load(),
             intelligence.runtime_status,
-            pet,
+            _dialog_parent(),
             credential_store=credential_store,
             connection_tester=_test_connection,
         )
@@ -191,7 +280,7 @@ def main() -> int:
             return
         cred_ok, cred_message = dialog.apply_credential_changes()
         if not cred_ok:
-            QMessageBox.warning(pet, "AI provider settings", cred_message)
+            QMessageBox.warning(_dialog_parent(), "AI provider settings", cred_message)
             return
         updated_preferences: LocalAISettings = dialog.preferences()
         try:
@@ -199,7 +288,7 @@ def main() -> int:
         except OSError:
             logger.exception("Could not save AI provider settings.")
             QMessageBox.warning(
-                pet,
+                _dialog_parent(),
                 "AI provider settings",
                 "The AI provider settings could not be saved. Check that the "
                 "application settings file is writable.",
@@ -231,14 +320,16 @@ def main() -> int:
                 sensitive_title_terms=settings.sensitive_title_terms,
             )
             dashboard_holder["window"] = window
-            app.aboutToQuit.connect(window._worker_manager.shutdown)
         window.refresh()
         window.show()
         window.raise_()
         window.activateWindow()
 
+    def _toggle_pet() -> None:
+        pet.toggle_visibility()
+
     tray = PetTray(
-        toggle_callback=lambda: pet.setVisible(not pet.isVisible()),
+        toggle_callback=_toggle_pet,
         movement_callback=lambda: pet.set_movement_enabled(not pet.movement_enabled),
         quit_callback=app.quit,
         monitoring_callback=monitoring.set_enabled,
@@ -259,12 +350,34 @@ def main() -> int:
     else:
         tray.set_monitoring_available(False)
         logger.warning("System tray is unavailable; activity monitoring will remain disabled.")
+    pet.renderer_failed.connect(tray.show_pet_error)
+    if settings.pet_enabled and preferences.pet_enabled:
+        pet.request_show_when_ready()
+    else:
+        logger.info("3D desktop pet disabled on startup by configuration.")
     monitoring.monitoring_changed.connect(tray.set_monitoring_enabled)
     monitoring.error_occurred.connect(tray.show_monitoring_error)
     intelligence.error_occurred.connect(tray.show_intelligence_error)
-    app.aboutToQuit.connect(intelligence.shutdown)
-    app.aboutToQuit.connect(monitoring.shutdown)
-    app.aboutToQuit.connect(memory_service.shutdown)
+
+    hotkeys = GlobalHotkeys(settings)
+    shutdown_done = {"value": False}
+
+    def _shutdown_all() -> None:
+        if shutdown_done["value"]:
+            return
+        shutdown_done["value"] = True
+        hotkeys.stop()
+        dash = dashboard_holder["window"]
+        if dash is not None:
+            dash.close()
+            dash._worker_manager.shutdown()
+        pet.close()
+        tray.icon.hide()
+        intelligence.shutdown()
+        monitoring.shutdown()
+        memory_service.shutdown()
+
+    app.aboutToQuit.connect(_shutdown_all)
     monitoring.start_background()
     intelligence.start_background()
     if settings.monitoring_enabled:
@@ -282,28 +395,27 @@ def main() -> int:
                 "indicator is unavailable.",
             )
 
-    hotkeys = GlobalHotkeys(settings)
     hotkeys.connect(
-        toggle_callback=lambda: pet.setVisible(not pet.isVisible()),
+        toggle_callback=_toggle_pet,
         quit_callback=app.quit,
     )
     try:
         hotkeys.start()
     except Exception as error:
-        monitoring.shutdown()
-        intelligence.shutdown()
-        pet.close()
+        _shutdown_all()
         QMessageBox.critical(
             None,
             "PAWS AI",
             f"Could not register global hotkeys.\n\n{error}",
         )
         return 1
-    app.aboutToQuit.connect(hotkeys.stop)
 
     logger.info(
         "PAWS AI started. Toggle: %s; quit: %s",
         settings.toggle_hotkey,
         settings.quit_hotkey,
     )
-    return app.exec()
+    try:
+        return app.exec()
+    finally:
+        _shutdown_all()

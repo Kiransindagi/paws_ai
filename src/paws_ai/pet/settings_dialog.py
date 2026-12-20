@@ -35,6 +35,10 @@ class PetSettingsDialog(QDialog):
         self.personality.setCurrentIndex(self.personality.findData(preferences.personality.value))
         form.addRow("Personality", self.personality)
 
+        self.pet_enabled = QCheckBox("Show 3D desktop pet on startup", self)
+        self.pet_enabled.setChecked(preferences.pet_enabled)
+        form.addRow("Desktop pet", self.pet_enabled)
+
         self.autonomous_behavior = QCheckBox("Move and choose idle behaviors", self)
         self.autonomous_behavior.setChecked(preferences.autonomous_behavior_enabled)
         form.addRow("Autonomous behavior", self.autonomous_behavior)
@@ -84,6 +88,7 @@ class PetSettingsDialog(QDialog):
             movement_frequency=self.movement_frequency.value(),
             sleep_enabled=self.sleep_behavior.isChecked(),
             interaction_sensitivity=self.interaction_sensitivity.value(),
+            pet_enabled=self.pet_enabled.isChecked(),
         )
 
     def _add_slider(
