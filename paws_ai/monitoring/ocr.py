@@ -1,7 +1,7 @@
 import json
 import logging
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from numbers import Real
 from typing import Protocol
 
@@ -124,7 +124,21 @@ class OCRProcessor:
         self._recognizer = recognizer
 
     def process(self, frame: CapturedFrame) -> OCRResult:
-        lines, scores = self._recognizer.recognize(frame)
+        return self.process_cancellable(frame, cancelled=None)
+
+    def process_cancellable(
+        self,
+        frame: CapturedFrame,
+        cancelled: Callable[[], bool] | None = None,
+    ) -> OCRResult:
+        cancellable = getattr(type(self._recognizer), "recognize_cancellable", None)
+        if callable(cancellable):
+            lines, scores = self._recognizer.recognize_cancellable(
+                frame,
+                cancelled=cancelled,
+            )
+        else:
+            lines, scores = self._recognizer.recognize(frame)
         text = "\n".join(lines).strip()
         if _SENSITIVE_TEXT.search(text) or _CREDENTIAL_VALUE.search(text):
             return OCRResult(
@@ -137,6 +151,17 @@ class OCRProcessor:
             text=text or None,
             confidence=min(1.0, max(0.0, confidence)),
         )
+
+    def start(self) -> None:
+        starter = getattr(type(self._recognizer), "start", None)
+        if callable(starter):
+            self._recognizer.start()
+
+    def health_snapshot(self) -> object | None:
+        snapshot = getattr(type(self._recognizer), "health_snapshot", None)
+        if callable(snapshot):
+            return self._recognizer.health_snapshot()
+        return None
 
     def close(self) -> None:
         self._recognizer.close()

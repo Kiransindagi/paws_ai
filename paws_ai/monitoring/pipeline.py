@@ -1,15 +1,12 @@
 import logging
-import json
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
-from dataclasses import replace
-from paws_ai.intelligence.provider import LocalAIError, LocalAIProvider
-from paws_ai.monitoring.exclusions import ExclusionPolicy
 from paws_ai.monitoring.diagnostics import log_monitor_stage, run_monitor_stage
+from paws_ai.monitoring.exclusions import ExclusionPolicy
 from paws_ai.monitoring.models import ActivityObservation, CapturedFrame, OCRResult, WindowContext
 from paws_ai.monitoring.scheduler import CaptureScheduler
 
@@ -51,34 +48,6 @@ class PollResult:
     next_interval_seconds: float
 
 
-_VALID_CATEGORIES = frozenset(
-    {
-        "coding",
-        "writing",
-        "reading",
-        "browsing",
-        "administrative",
-        "communication",
-        "data_entry",
-        "analysis",
-        "creative",
-        "entertainment",
-        "unclassified",
-    }
-)
-
-
-def _constrain_category(category: str | None) -> str:
-    """Map a model-returned category to a valid one, falling back to unclassified."""
-    if category is None or category.strip() == "":
-        return "unclassified"
-    normalized = category.strip().lower()
-    if normalized in _VALID_CATEGORIES:
-        return normalized
-    # If the model returns something close but not exact, still fall back
-    return "unclassified"
-
-
 class ActivityPipeline:
     def __init__(
         self,
@@ -89,7 +58,6 @@ class ActivityPipeline:
         ocr: OCRProcessorProtocol,
         exclusion_policy: ExclusionPolicy,
         scheduler: CaptureScheduler,
-        ai_provider: LocalAIProvider | None = None,
         idle_threshold_seconds: float = 120.0,
         now: Callable[[], datetime] | None = None,
         monotonic: Callable[[], float] = time.monotonic,
@@ -103,11 +71,23 @@ class ActivityPipeline:
         self._ocr = ocr
         self._exclusion_policy = exclusion_policy
         self._scheduler = scheduler
-        self._ai_provider = ai_provider
         self._idle_threshold_seconds = idle_threshold_seconds
         self._now = now or (lambda: datetime.now().astimezone())
         self._monotonic = monotonic
         self._last_poll_at: float | None = None
+        self.last_capture_ms: float = 0.0
+        self.last_ocr_ms: float = 0.0
+
+    def start(self) -> None:
+        starter = getattr(type(self._ocr), "start", None)
+        if callable(starter):
+            self._ocr.start()
+
+    def ocr_health(self) -> object | None:
+        snapshot = getattr(type(self._ocr), "health_snapshot", None)
+        if callable(snapshot):
+            return self._ocr.health_snapshot()
+        return None
 
     def poll(
         self,
@@ -213,6 +193,7 @@ class ActivityPipeline:
             )
             return PollResult(None, self._scheduler.next_interval_seconds)
 
+        capture_started_at = time.perf_counter()
         frame = run_monitor_stage(
             logger,
             "capture",
@@ -220,6 +201,7 @@ class ActivityPipeline:
             succeeds=lambda result: result is not None,
             failure_category="frame_unavailable",
         )
+        self.last_capture_ms = (time.perf_counter() - capture_started_at) * 1000.0
         if frame is None:
             log_monitor_stage(
                 logger,
@@ -248,11 +230,19 @@ class ActivityPipeline:
                     error_category="skipped_cancelled",
                 )
             else:
+                ocr_started_at = time.perf_counter()
+                process_cancellable = getattr(type(self._ocr), "process_cancellable", None)
+                ocr_call = (
+                    (lambda: self._ocr.process_cancellable(frame, cancelled=is_cancelled))
+                    if callable(process_cancellable)
+                    else (lambda: self._ocr.process(frame))
+                )
                 ocr_result = run_monitor_stage(
                     logger,
                     "ocr",
-                    lambda: self._ocr.process(frame),
+                    ocr_call,
                 )
+                self.last_ocr_ms = (time.perf_counter() - ocr_started_at) * 1000.0
         else:
             log_monitor_stage(
                 logger,
@@ -270,47 +260,6 @@ class ActivityPipeline:
             )
             return PollResult(None, self._scheduler.next_interval_seconds)
 
-        # Integrate Ollama for AI-powered productivity classification
-        ai_category: str | None = None
-        ai_confidence: float = 0.0
-        if (
-            self._ai_provider is not None
-            and ocr_result is not None
-            and ocr_result.text is not None
-            and ocr_result.text.strip()
-            and not ocr_result.suppressed_sensitive_content
-        ):
-            try:
-                system_prompt = (
-                    "You are a productivity activity classifier. Given OCR text from a user's screen, "
-                    "classify the user's activity into exactly one of these categories: "
-                    "coding, writing, reading, browsing, administrative, communication, data_entry, "
-                    "analysis, creative, entertainment. Return a JSON object with keys "
-                    "\"category\" (the exact category name) and \"confidence\" (float 0.0-1.0). "
-                    "If the text does not clearly map to any category, return \"unclassified\" with "
-                    "confidence 0.0. Do not include any other keys or text."
-                )
-                response = self._ai_provider.chat_json(
-                    model_name="qwen3:0.6b",
-                    system_prompt=system_prompt,
-                    user_prompt=f"OCR text: {ocr_result.text}",
-                )
-                result = response.result
-                if isinstance(result, dict):
-                    raw_category = result.get("category", "unclassified")
-                    ai_confidence = float(result.get("confidence", 0.0))
-                    if not 0.0 <= ai_confidence <= 1.0:
-                        ai_confidence = 0.0
-                    ai_category = _constrain_category(raw_category)
-                if ai_category is None:
-                    ai_category = "unclassified"
-            except LocalAIError:
-                # Ollama unavailable or returned invalid response — keep rule-based classification
-                pass
-            except Exception:
-                # Any other error — keep rule-based classification
-                pass
-
         observation = self._observation(
             window,
             elapsed,
@@ -318,20 +267,6 @@ class ActivityPipeline:
             screen_changed=screen_changed,
             ocr_result=ocr_result,
         )
-        # Override with AI classification if available
-        if ai_category is not None:
-            observation = replace(
-                observation,
-                activity_category=ai_category,
-                confidence=ai_confidence,
-            )
-        else:
-            # Ensure confidence is set even when AI is disabled
-            if observation.confidence == 0.0 and observation.ocr_confidence > 0.0:
-                observation = replace(
-                    observation,
-                    confidence=observation.ocr_confidence,
-                )
         log_monitor_stage(
             logger,
             "observation_generation",

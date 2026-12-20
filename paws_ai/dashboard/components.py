@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date, datetime
-from typing import Callable
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -78,23 +78,28 @@ class StatusIndicator(QWidget):
         layout.setSpacing(6)
 
         self._dot = QLabel("●")
-        self._dot.setStyleSheet(f"color: {color}; font-size: 9px; background: transparent; border: none;")
+        self._dot.setStyleSheet(
+            "color: " + color + "; font-size: 9px; background: transparent; border: none;"
+        )
         self._label = QLabel(text)
         self._label.setStyleSheet(
-            f"color: {TEXT_PRIMARY}; font-size: 12px; font-weight: 600; background: transparent; border: none;"
+            "color: " + TEXT_PRIMARY
+            + "; font-size: 12px; font-weight: 600; background: transparent; border: none;"
         )
         # Expose for test compatibility
         self.value_label = self._label
         layout.addWidget(self._dot)
         layout.addWidget(self._label)
         self.setStyleSheet(
-            f"background-color: rgba(255, 255, 255, 0.04);"
-            f"border: 1px solid {BORDER_SUBTLE};"
-            f"border-radius: 12px;"
+            "background-color: rgba(255, 255, 255, 0.04);"
+            "border: 1px solid " + BORDER_SUBTLE + ";"
+            "border-radius: 12px;"
         )
 
     def set_status(self, text: str, color: str) -> None:
-        self._dot.setStyleSheet(f"color: {color}; font-size: 9px; background: transparent; border: none;")
+        self._dot.setStyleSheet(
+            "color: " + color + "; font-size: 9px; background: transparent; border: none;"
+        )
         self._label.setText(text)
 
 
@@ -117,7 +122,8 @@ class MetricCard(PremiumCard):
         top.setSpacing(8)
         self._title_label = QLabel(title)
         self._title_label.setStyleSheet(
-            f"color: {TEXT_SECONDARY}; font-size: 12px; font-weight: 500; background: transparent; border: none;"
+            "color: " + TEXT_SECONDARY
+            + "; font-size: 12px; font-weight: 500; background: transparent; border: none;"
         )
         top.addWidget(self._title_label)
         top.addStretch(1)
@@ -125,15 +131,18 @@ class MetricCard(PremiumCard):
         self._delta_label = QLabel("")
         self._delta_label.setVisible(False)
         self._delta_label.setStyleSheet(
-            f"font-size: 11px; font-weight: 600; padding: 2px 6px; border-radius: 6px; "
-            f"background-color: rgba(255,255,255,0.05); color: {TEXT_SECONDARY}; border: none;"
+            "font-size: 11px; font-weight: 600; padding: 2px 6px; border-radius: 6px; "
+            "background-color: rgba(255,255,255,0.05); color: "
+            + TEXT_SECONDARY
+            + "; border: none;"
         )
         top.addWidget(self._delta_label)
         self._layout.addLayout(top)
 
         self._value_label = QLabel(value)
         self._value_label.setStyleSheet(
-            f"color: {TEXT_PRIMARY}; font-size: 26px; font-weight: 700; background: transparent; border: none;"
+            "color: " + TEXT_PRIMARY
+            + "; font-size: 26px; font-weight: 700; background: transparent; border: none;"
         )
         # Expose for test compatibility
         self.value_label = self._value_label
@@ -143,7 +152,7 @@ class MetricCard(PremiumCard):
         bottom.setSpacing(8)
         self._subtitle_label = QLabel(subtitle)
         self._subtitle_label.setStyleSheet(
-            f"color: {TEXT_MUTED}; font-size: 11px; background: transparent; border: none;"
+            "color: " + TEXT_MUTED + "; font-size: 11px; background: transparent; border: none;"
         )
         self._subtitle_label.setWordWrap(True)
         bottom.addWidget(self._subtitle_label, 1)
@@ -166,8 +175,10 @@ class MetricCard(PremiumCard):
             return
         color = ACCENT_GREEN if positive is True else ACCENT_ROSE if positive is False else TEXT_SECONDARY
         self._delta_label.setStyleSheet(
-            f"font-size: 11px; font-weight: 600; padding: 2px 6px; border-radius: 6px; "
-            f"background-color: rgba(255,255,255,0.05); color: {color}; border: none;"
+            "font-size: 11px; font-weight: 600; padding: 2px 6px; border-radius: 6px; "
+            "background-color: rgba(255,255,255,0.05); color: "
+            + color
+            + "; border: none;"
         )
         self._delta_label.setText(text)
         self._delta_label.setVisible(True)
@@ -198,7 +209,8 @@ class EmptyState(QWidget):
         self._title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._title.setWordWrap(True)
         self._title.setStyleSheet(
-            f"color: {TEXT_PRIMARY}; font-size: 14px; font-weight: 600; background: transparent; border: none;"
+            "color: " + TEXT_PRIMARY
+            + "; font-size: 14px; font-weight: 600; background: transparent; border: none;"
         )
         layout.addWidget(self._title)
 
@@ -206,7 +218,7 @@ class EmptyState(QWidget):
         self._desc.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._desc.setWordWrap(True)
         self._desc.setStyleSheet(
-            f"color: {TEXT_MUTED}; font-size: 12px; background: transparent; border: none;"
+            "color: " + TEXT_MUTED + "; font-size: 12px; background: transparent; border: none;"
         )
         layout.addWidget(self._desc)
 
@@ -311,7 +323,8 @@ class ConnectionStatus(PremiumCard):
         header = QHBoxLayout()
         title = QLabel("Local AI (Ollama)")
         title.setStyleSheet(
-            f"color: {TEXT_PRIMARY}; font-size: 13px; font-weight: 600; background: transparent; border: none;"
+            "color: " + TEXT_PRIMARY
+            + "; font-size: 13px; font-weight: 600; background: transparent; border: none;"
         )
         header.addWidget(title)
         header.addStretch(1)
@@ -322,7 +335,7 @@ class ConnectionStatus(PremiumCard):
 
         self._model_label = QLabel("Model: Not selected")
         self._model_label.setStyleSheet(
-            f"color: {TEXT_SECONDARY}; font-size: 12px; background: transparent; border: none;"
+            "color: " + TEXT_SECONDARY + "; font-size: 12px; background: transparent; border: none;"
         )
         self._layout.addWidget(self._model_label)
 
@@ -331,7 +344,7 @@ class ConnectionStatus(PremiumCard):
         )
         self._detail_label.setWordWrap(True)
         self._detail_label.setStyleSheet(
-            f"color: {TEXT_MUTED}; font-size: 11px; background: transparent; border: none;"
+            "color: " + TEXT_MUTED + "; font-size: 11px; background: transparent; border: none;"
         )
         self._layout.addWidget(self._detail_label)
 
@@ -362,16 +375,23 @@ class ConnectionStatus(PremiumCard):
         last_inference: str = "",
     ) -> None:
         if available:
-            self._pill.set_status(f"Connected ({version or 'Ollama'})", ACCENT_GREEN)
-            self._model_label.setText(f"Model: {model_name or 'Auto'}")
+            self._pill.set_status(
+                "Connected (" + (version or "Ollama") + ")", ACCENT_GREEN
+            )
+            self._model_label.setText("Model: " + (model_name or "Auto"))
             self._detail_label.setText(
-                f"Last inference: {last_inference}" if last_inference else "Ready for local activity classification."
+                "Last inference: " + last_inference
+                if last_inference
+                else "Ready for local activity classification."
             )
             self._retry_btn.setVisible(False)
         else:
             self._pill.set_status("Disconnected", ACCENT_ROSE)
-            self._model_label.setText(f"Model: {model_name or 'None'}")
-            msg = error.strip() if error else "Local AI is currently unavailable. Activity capture can continue without AI classification."
+            self._model_label.setText("Model: " + (model_name or "None"))
+            msg = error.strip() if error else (
+                "Local AI is currently unavailable. "
+                "Activity capture can continue without AI classification."
+            )
             self._detail_label.setText(msg)
             self._retry_btn.setVisible(True)
 
@@ -385,13 +405,14 @@ class ActivityTimeline(PremiumCard):
         header = QHBoxLayout()
         title = QLabel("Activity Distribution")
         title.setStyleSheet(
-            f"color: {TEXT_PRIMARY}; font-size: 14px; font-weight: 600; background: transparent; border: none;"
+            "color: " + TEXT_PRIMARY
+            + "; font-size: 14px; font-weight: 600; background: transparent; border: none;"
         )
         header.addWidget(title)
         header.addStretch(1)
         self._sessions_badge = QLabel("0 sessions")
         self._sessions_badge.setStyleSheet(
-            f"color: {TEXT_MUTED}; font-size: 11px; background: transparent; border: none;"
+            "color: " + TEXT_MUTED + "; font-size: 11px; background: transparent; border: none;"
         )
         header.addWidget(self._sessions_badge)
         self._layout.addLayout(header)
@@ -426,13 +447,14 @@ class InsightPanel(PremiumCard):
         header = QHBoxLayout()
         title = QLabel("AI Daily Summary")
         title.setStyleSheet(
-            f"color: {TEXT_PRIMARY}; font-size: 14px; font-weight: 600; background: transparent; border: none;"
+            "color: " + TEXT_PRIMARY
+            + "; font-size: 14px; font-weight: 600; background: transparent; border: none;"
         )
         header.addWidget(title)
         header.addStretch(1)
         self._date_badge = QLabel("No summary")
         self._date_badge.setStyleSheet(
-            f"color: {TEXT_MUTED}; font-size: 11px; background: transparent; border: none;"
+            "color: " + TEXT_MUTED + "; font-size: 11px; background: transparent; border: none;"
         )
         header.addWidget(self._date_badge)
         self._layout.addLayout(header)

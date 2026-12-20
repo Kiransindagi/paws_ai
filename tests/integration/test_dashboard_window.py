@@ -1,7 +1,7 @@
 import os
 import tempfile
 import unittest
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -11,7 +11,6 @@ from PySide6.QtWidgets import QApplication
 from paws_ai.dashboard.data import DashboardData
 from paws_ai.dashboard.window import DashboardWindow, format_duration
 from paws_ai.monitoring.database import ActivityStore, build_daily_summary
-from paws_ai.monitoring.models import ActivityObservation
 
 TODAY = date(2026, 12, 16)
 
@@ -114,7 +113,7 @@ class DashboardWindowTests(unittest.TestCase):
 
     def test_stored_ai_summary_appears_in_ai_insights(self) -> None:
         payload_summary = build_daily_summary(
-            TODAY, [], datetime(2026, 12, 16, 23, 0, tzinfo=timezone.utc)
+            TODAY, [], datetime(2026, 12, 16, 23, 0, tzinfo=UTC)
         )
         self.store.commit_daily_summary(
             type(payload_summary)(
@@ -149,7 +148,7 @@ class DashboardWindowTests(unittest.TestCase):
         self.assertEqual(empty._act_daily_chart.days(), [])
         empty.close()
 
-        summary = build_daily_summary(TODAY, [], datetime(2026, 12, 16, 23, 0, tzinfo=timezone.utc))
+        summary = build_daily_summary(TODAY, [], datetime(2026, 12, 16, 23, 0, tzinfo=UTC))
         self.store.commit_daily_summary(
             type(summary)(
                 summary_date=summary.summary_date,
@@ -178,7 +177,7 @@ class DashboardWindowTests(unittest.TestCase):
 
     def _seed_summary(self) -> None:
         summary = build_daily_summary(
-            TODAY, [], datetime(2026, 12, 16, 23, 0, tzinfo=timezone.utc)
+            TODAY, [], datetime(2026, 12, 16, 23, 0, tzinfo=UTC)
         )
         self.store.commit_daily_summary(summary)
 

@@ -2,38 +2,49 @@
 
 from __future__ import annotations
 
+import logging
+import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
-from pathlib import Path
-from typing import Any
 
-from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal, Slot
+from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Signal, Slot
 
 from paws_ai.analytics.engine import AnalyticsEngine, DailyAnalytics, RollingHistory
 from paws_ai.dashboard.data import DashboardData, DashboardSnapshot, DaySnapshot
 from paws_ai.monitoring.database import ActivityStore
 
+logger = logging.getLogger(__name__)
+
 
 @dataclass(frozen=True)
 class SnapshotResult:
     """Result of a dashboard snapshot computation."""
+
     snapshot: DashboardSnapshot
     today: date
+    timeline: list[tuple[str, str, float, bool]] = field(default_factory=list)
+    analytics: DailyAnalytics | None = None
+    request_id: int = 0
+    duration_ms: float = 0.0
 
 
 @dataclass(frozen=True)
 class AnalyticsResult:
     """Result of analytics computation."""
+
     analytics: DailyAnalytics | None
     summary_date: date
+    request_id: int = 0
 
 
 @dataclass(frozen=True)
 class TimelineResult:
     """Result of timeline loading."""
+
     timeline: list[tuple[str, str, float, bool]]
     summary_date: date
+    request_id: int = 0
 
 
 @dataclass(frozen=True)
@@ -68,7 +79,7 @@ class WorkerSignals(QObject):
 
 
 class SnapshotWorker(QRunnable):
-    """Background worker for computing dashboard snapshot."""
+    """Background worker for computing dashboard snapshot, timeline, and analytics."""
 
     def __init__(
         self,
@@ -77,45 +88,97 @@ class SnapshotWorker(QRunnable):
         today: date,
         history_days: int,
         signals: WorkerSignals,
+        *,
+        dashboard_data: DashboardData | None = None,
+        request_id: int = 0,
     ) -> None:
         super().__init__()
         self._store = store
         self._analytics_engine = analytics_engine
+        self._dashboard_data = dashboard_data
         self._today = today
         self._history_days = history_days
         self._signals = signals
+        self._request_id = request_id
         self.setAutoDelete(True)
 
     @Slot()
     def run(self) -> None:
+        started_at = time.perf_counter()
         try:
-            self._store.initialize()
-            today_payload = self._store.get_summary(self._today)
+            if self._dashboard_data is not None:
+                snapshot = self._dashboard_data.snapshot(self._today, self._history_days)
+            else:
+                self._store.initialize()
+                today_payload = self._store.get_summary(self._today)
 
-            from paws_ai.dashboard.data import _snapshot_from_payload, _RECOMMENDATION_KEYS
+                from paws_ai.dashboard.data import (
+                    _snapshot_from_analytics,
+                    _snapshot_from_payload,
+                )
 
-            today_snapshot = (
-                _snapshot_from_payload(self._today, today_payload, self._analytics_engine)
-                if today_payload
-                else None
-            )
-
-            recent: list[DaySnapshot] = []
-            for summary_date in self._store.list_summary_dates(self._history_days):
-                payload = self._store.get_summary(summary_date)
-                if payload is not None:
-                    recent.append(
-                        _snapshot_from_payload(summary_date, payload, self._analytics_engine)
+                if today_payload is not None:
+                    today_snapshot = _snapshot_from_payload(
+                        self._today,
+                        today_payload,
+                        self._analytics_engine,
+                    )
+                else:
+                    live_analytics = self._analytics_engine.get_today_analytics(self._today)
+                    today_snapshot = (
+                        _snapshot_from_analytics(live_analytics)
+                        if live_analytics is not None
+                        else None
                     )
 
-            snapshot = DashboardSnapshot(
-                today=today_snapshot,
-                recent_days=recent,
-                detail_observation_count=self._store.observation_count(),
-                database_path=self._store.path,
-            )
+                recent: list[DaySnapshot] = []
+                for summary_date in self._store.list_summary_dates(self._history_days):
+                    payload = self._store.get_summary(summary_date)
+                    if payload is not None:
+                        recent.append(
+                            _snapshot_from_payload(summary_date, payload, self._analytics_engine)
+                        )
 
-            self._signals.snapshot_ready.emit(SnapshotResult(snapshot, self._today))
+                snapshot = DashboardSnapshot(
+                    today=today_snapshot,
+                    recent_days=recent,
+                    detail_observation_count=self._store.observation_count(),
+                    database_path=self._store.path,
+                )
+
+            timeline: list[tuple[str, str, float, bool]] = []
+            analytics: DailyAnalytics | None = None
+            if snapshot.today is not None:
+                if self._dashboard_data is not None:
+                    timeline = self._dashboard_data.timeline(self._today)
+                else:
+                    timeline = [
+                        (
+                            obs.observed_at.astimezone().strftime("%H:%M"),
+                            obs.activity_category,
+                            obs.duration_seconds,
+                            obs.is_idle,
+                        )
+                        for obs in self._store.observations_for_date(self._today)
+                    ]
+                analytics = self._analytics_engine.get_analytics_for_date(self._today)
+
+            duration_ms = (time.perf_counter() - started_at) * 1000.0
+            logger.debug(
+                "dashboard stage=refresh request_id=%d duration_ms=%.1f",
+                self._request_id,
+                duration_ms,
+            )
+            self._signals.snapshot_ready.emit(
+                SnapshotResult(
+                    snapshot=snapshot,
+                    today=self._today,
+                    timeline=timeline,
+                    analytics=analytics,
+                    request_id=self._request_id,
+                    duration_ms=duration_ms,
+                )
+            )
         except Exception as e:
             self._signals.error.emit(f"Snapshot computation failed: {type(e).__name__}: {e}")
 
@@ -128,18 +191,23 @@ class AnalyticsWorker(QRunnable):
         analytics_engine: AnalyticsEngine,
         summary_date: date,
         signals: WorkerSignals,
+        *,
+        request_id: int = 0,
     ) -> None:
         super().__init__()
         self._analytics_engine = analytics_engine
         self._summary_date = summary_date
         self._signals = signals
+        self._request_id = request_id
         self.setAutoDelete(True)
 
     @Slot()
     def run(self) -> None:
         try:
             analytics = self._analytics_engine.get_analytics_for_date(self._summary_date)
-            self._signals.analytics_ready.emit(AnalyticsResult(analytics, self._summary_date))
+            self._signals.analytics_ready.emit(
+                AnalyticsResult(analytics, self._summary_date, request_id=self._request_id)
+            )
         except Exception as e:
             self._signals.error.emit(f"Analytics computation failed: {type(e).__name__}: {e}")
 
@@ -152,18 +220,23 @@ class TimelineWorker(QRunnable):
         dashboard_data: DashboardData,
         summary_date: date,
         signals: WorkerSignals,
+        *,
+        request_id: int = 0,
     ) -> None:
         super().__init__()
         self._dashboard_data = dashboard_data
         self._summary_date = summary_date
         self._signals = signals
+        self._request_id = request_id
         self.setAutoDelete(True)
 
     @Slot()
     def run(self) -> None:
         try:
             timeline = self._dashboard_data.timeline(self._summary_date)
-            self._signals.timeline_ready.emit(TimelineResult(timeline, self._summary_date))
+            self._signals.timeline_ready.emit(
+                TimelineResult(timeline, self._summary_date, request_id=self._request_id)
+            )
         except Exception as e:
             self._signals.error.emit(f"Timeline loading failed: {type(e).__name__}: {e}")
 
@@ -251,14 +324,35 @@ class RollingHistoryWorker(QRunnable):
 class DashboardWorkerManager(QObject):
     """Manages background workers for dashboard operations."""
 
-    def __init__(self, dashboard_data: DashboardData, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        dashboard_data: DashboardData,
+        parent: QObject | None = None,
+        *,
+        throttle_ms: int = 500,
+    ) -> None:
         super().__init__(parent)
         self._dashboard_data = dashboard_data
         self._thread_pool = QThreadPool.globalInstance()
         self._signals = WorkerSignals()
         self._refresh_in_progress = False
+        self._shutting_down = False
         self._current_snapshot: DashboardSnapshot | None = None
         self._current_today: date | None = None
+        self._latest_timeline: list[tuple[str, str, float, bool]] = []
+        self._latest_analytics: DailyAnalytics | None = None
+        self._last_refresh_duration_ms = 0.0
+        self._last_refresh_started_at = 0.0
+        self._throttle_ms = max(0, int(throttle_ms))
+        self._pending_refresh: tuple[date, int] | None = None
+        self._request_counter = 0
+        self._latest_snapshot_request_id = 0
+        self._latest_analytics_request_id = 0
+        self._latest_timeline_request_id = 0
+
+        self._throttle_timer = QTimer(self)
+        self._throttle_timer.setSingleShot(True)
+        self._throttle_timer.timeout.connect(self._flush_pending_refresh)
 
         # Connect signals to internal handlers
         self._signals.snapshot_ready.connect(self._on_snapshot_ready)
@@ -270,7 +364,7 @@ class DashboardWorkerManager(QObject):
         self._signals.error.connect(self._on_error)
 
         # Callbacks for UI updates
-        self.on_snapshot_ready: Callable[[DashboardSnapshot, date], None] | None = None
+        self.on_snapshot_ready: Callable[..., None] | None = None
         self.on_analytics_ready: Callable[[DailyAnalytics | None, date], None] | None = None
         self.on_timeline_ready: Callable[[list[tuple[str, str, float, bool]], date], None] | None = None
         self.on_category_trend_ready: Callable[[list[tuple[date, float]], str], None] | None = None
@@ -291,15 +385,59 @@ class DashboardWorkerManager(QObject):
         return self._current_today
 
     @property
+    def latest_timeline(self) -> list[tuple[str, str, float, bool]]:
+        return self._latest_timeline
+
+    @property
+    def latest_analytics(self) -> DailyAnalytics | None:
+        return self._latest_analytics
+
+    @property
+    def last_refresh_duration_ms(self) -> float:
+        return self._last_refresh_duration_ms
+
+    @property
     def is_refreshing(self) -> bool:
         return self._refresh_in_progress
 
-    def refresh_snapshot(self, today: date, history_days: int = 14) -> None:
-        """Start background snapshot computation."""
-        if self._refresh_in_progress:
+    def refresh_snapshot(
+        self,
+        today: date,
+        history_days: int = 14,
+        *,
+        force: bool = False,
+    ) -> None:
+        """Start throttled background snapshot/timeline/analytics computation."""
+        if self._shutting_down:
             return
+        if self._refresh_in_progress:
+            # Coalesce bursts into one trailing refresh after the active job finishes.
+            self._pending_refresh = (today, history_days)
+            return
+        elapsed_ms = (time.monotonic() - self._last_refresh_started_at) * 1000.0
+        if (
+            not force
+            and self._last_refresh_started_at > 0.0
+            and self._throttle_ms > 0
+            and elapsed_ms < self._throttle_ms
+        ):
+            self._pending_refresh = (today, history_days)
+            remaining_ms = max(1, int(self._throttle_ms - elapsed_ms))
+            if not self._throttle_timer.isActive():
+                self._throttle_timer.start(remaining_ms)
+            return
+
+        self._throttle_timer.stop()
+        self._pending_refresh = None
+        self._start_snapshot_worker(today, history_days)
+
+    def _start_snapshot_worker(self, today: date, history_days: int) -> None:
         self._refresh_in_progress = True
         self._current_today = today
+        self._last_refresh_started_at = time.monotonic()
+        self._request_counter += 1
+        request_id = self._request_counter
+        self._latest_snapshot_request_id = request_id
 
         worker = SnapshotWorker(
             store=self._dashboard_data.store,
@@ -307,24 +445,47 @@ class DashboardWorkerManager(QObject):
             today=today,
             history_days=history_days,
             signals=self._signals,
+            dashboard_data=self._dashboard_data,
+            request_id=request_id,
         )
         self._thread_pool.start(worker)
 
+    def _flush_pending_refresh(self) -> None:
+        if self._shutting_down or self._refresh_in_progress:
+            return
+        pending = self._pending_refresh
+        if pending is None:
+            return
+        self._pending_refresh = None
+        self._start_snapshot_worker(pending[0], pending[1])
+
     def compute_analytics(self, summary_date: date) -> None:
         """Start background analytics computation."""
+        if self._shutting_down:
+            return
+        self._request_counter += 1
+        request_id = self._request_counter
+        self._latest_analytics_request_id = request_id
         worker = AnalyticsWorker(
             analytics_engine=self._dashboard_data.analytics_engine,
             summary_date=summary_date,
             signals=self._signals,
+            request_id=request_id,
         )
         self._thread_pool.start(worker)
 
     def load_timeline(self, summary_date: date) -> None:
         """Start background timeline loading."""
+        if self._shutting_down:
+            return
+        self._request_counter += 1
+        request_id = self._request_counter
+        self._latest_timeline_request_id = request_id
         worker = TimelineWorker(
             dashboard_data=self._dashboard_data,
             summary_date=summary_date,
             signals=self._signals,
+            request_id=request_id,
         )
         self._thread_pool.start(worker)
 
@@ -360,16 +521,41 @@ class DashboardWorkerManager(QObject):
         self._thread_pool.start(worker)
 
     def _on_snapshot_ready(self, result: SnapshotResult) -> None:
+        if self._shutting_down:
+            self._refresh_in_progress = False
+            return
+        if result.request_id and result.request_id < self._latest_snapshot_request_id:
+            return
         self._current_snapshot = result.snapshot
+        self._latest_timeline = result.timeline
+        self._latest_analytics = result.analytics
+        self._last_refresh_duration_ms = result.duration_ms
         self._refresh_in_progress = False
         if self.on_snapshot_ready:
             self.on_snapshot_ready(result.snapshot, result.today)
+        if self._pending_refresh is not None and not self._throttle_timer.isActive():
+            elapsed_ms = (time.monotonic() - self._last_refresh_started_at) * 1000.0
+            delay_ms = max(0, int(self._throttle_ms - elapsed_ms))
+            if delay_ms == 0:
+                self._flush_pending_refresh()
+            else:
+                self._throttle_timer.start(delay_ms)
 
     def _on_analytics_ready(self, result: AnalyticsResult) -> None:
+        if self._shutting_down:
+            return
+        if result.request_id and result.request_id < self._latest_analytics_request_id:
+            return
+        self._latest_analytics = result.analytics
         if self.on_analytics_ready:
             self.on_analytics_ready(result.analytics, result.summary_date)
 
     def _on_timeline_ready(self, result: TimelineResult) -> None:
+        if self._shutting_down:
+            return
+        if result.request_id and result.request_id < self._latest_timeline_request_id:
+            return
+        self._latest_timeline = result.timeline
         if self.on_timeline_ready:
             self.on_timeline_ready(result.timeline, result.summary_date)
 
@@ -389,7 +575,16 @@ class DashboardWorkerManager(QObject):
         self._refresh_in_progress = False
         if self.on_error:
             self.on_error(error)
+        if (
+            not self._shutting_down
+            and self._pending_refresh is not None
+            and not self._throttle_timer.isActive()
+        ):
+            self._throttle_timer.start(max(1, self._throttle_ms))
 
     def shutdown(self) -> None:
-        """Wait for all workers to complete."""
+        """Stop scheduling new work and wait for active workers to complete."""
+        self._shutting_down = True
+        self._pending_refresh = None
+        self._throttle_timer.stop()
         self._thread_pool.waitForDone(5000)

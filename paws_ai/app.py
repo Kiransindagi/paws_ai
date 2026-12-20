@@ -8,20 +8,21 @@ from PySide6.QtWidgets import (
     QSystemTrayIcon,
 )
 
+from paws_ai.analytics.engine import AnalyticsEngine
 from paws_ai.config import Settings
 from paws_ai.dashboard.data import DashboardData
 from paws_ai.dashboard.window import DashboardWindow
 from paws_ai.hotkeys import GlobalHotkeys
 from paws_ai.intelligence.service import ActivityIntelligenceController
-from paws_ai.intelligence.settings import LocalAISettings
+from paws_ai.intelligence.settings import LocalAISettings, resolve_local_ai_settings
 from paws_ai.intelligence.settings_dialog import LocalAISettingsDialog
 from paws_ai.intelligence.settings_store import LocalAISettingsStore
 from paws_ai.intelligence.summary import build_summary_with_optional_ai
 from paws_ai.monitoring.database import ActivityStore
 from paws_ai.monitoring.diagnostics import log_monitor_stage
 from paws_ai.monitoring.service import ActivityMonitoringController
-from paws_ai.pet_widget import PetWidget
 from paws_ai.pet_preferences_store import PetPreferencesStore
+from paws_ai.pet_widget import PetWidget
 from paws_ai.retention_settings import RetentionSettingsStore, resolve_retention_settings
 from paws_ai.settings_dialog import PetSettingsDialog
 from paws_ai.tray import PetTray
@@ -59,7 +60,10 @@ def main() -> int:
     retention_settings_store = RetentionSettingsStore()
     try:
         preferences = preferences_store.load()
-        intelligence_preferences = intelligence_settings_store.load()
+        intelligence_preferences = resolve_local_ai_settings(
+            settings,
+            intelligence_settings_store.load(),
+        )
     except OSError:
         logger.exception("Could not load persisted PAWS AI preferences.")
         QMessageBox.critical(
@@ -83,11 +87,16 @@ def main() -> int:
         intelligence_preferences,
     )
     monitoring_settings = resolve_retention_settings(settings, retention_settings_store.load())
+    analytics_engine = AnalyticsEngine(ActivityStore(settings.activity_database_path))
     monitoring = ActivityMonitoringController(
         monitoring_settings,
         summary_generator=build_summary_with_optional_ai(
             intelligence.provider,
-            intelligence_settings_store.load,
+            lambda: resolve_local_ai_settings(
+                settings,
+                intelligence_settings_store.load(),
+            ),
+            analytics_engine=analytics_engine,
         ),
     )
     monitoring.observation_saved.connect(intelligence.submit_observation)
@@ -159,6 +168,7 @@ def main() -> int:
                 sensitive_title_terms=settings.sensitive_title_terms,
             )
             dashboard_holder["window"] = window
+            app.aboutToQuit.connect(window._worker_manager.shutdown)
         window.refresh()
         window.show()
         window.raise_()

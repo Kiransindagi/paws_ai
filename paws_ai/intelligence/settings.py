@@ -31,3 +31,35 @@ class LocalAISettings:
             or not 0.5 <= self.confidence_threshold <= 0.95
         ):
             raise ValueError("confidence_threshold must be between 0.5 and 0.95.")
+
+
+def resolve_local_ai_settings(config, saved: LocalAISettings) -> LocalAISettings:
+    """Resolve local AI preferences with explicit environment variable precedence.
+
+    Mirrors ``resolve_retention_settings``: an explicitly set ``PAWS_*`` env var
+    overrides the saved QSettings preference; otherwise the saved value is kept.
+    """
+    from dataclasses import replace
+
+    local_ai_enabled = (
+        config.local_ai_enabled
+        if getattr(config, "local_ai_enabled_from_env", False)
+        else saved.local_ai_enabled
+    )
+    activity_insights_enabled = (
+        config.activity_insights_enabled
+        if getattr(config, "activity_insights_enabled_from_env", False)
+        else saved.activity_insights_enabled
+    )
+    env_model = getattr(config, "local_ai_model", "").strip()
+    model_name = (
+        env_model
+        if getattr(config, "local_ai_model_from_env", False) and env_model
+        else saved.model_name
+    )
+    return replace(
+        saved,
+        local_ai_enabled=local_ai_enabled,
+        activity_insights_enabled=activity_insights_enabled,
+        model_name=model_name,
+    )

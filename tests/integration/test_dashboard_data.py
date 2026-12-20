@@ -1,11 +1,10 @@
 import tempfile
 import unittest
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from paws_ai.dashboard.data import DashboardData
 from paws_ai.monitoring.database import ActivityStore, build_daily_summary
-from paws_ai.monitoring.models import ActivityObservation
 
 
 class DashboardDataTests(unittest.TestCase):
@@ -26,7 +25,7 @@ class DashboardDataTests(unittest.TestCase):
         self.assertEqual(snapshot.detail_observation_count, 0)
 
     def test_stored_summary_is_read_with_its_ai_status_and_recommendations(self) -> None:
-        generated_at = datetime(2026, 12, 16, 23, 0, tzinfo=timezone.utc)
+        generated_at = datetime(2026, 12, 16, 23, 0, tzinfo=UTC)
         summary = build_daily_summary(date(2026, 12, 16), [], generated_at)
         payload = dict(
             summary.payload,
@@ -56,7 +55,7 @@ class DashboardDataTests(unittest.TestCase):
         self.assertEqual(len(snapshot.recent_days), 1)
 
     def test_summary_without_ai_fields_reports_not_recorded_status(self) -> None:
-        generated_at = datetime(2026, 12, 15, 23, 0, tzinfo=timezone.utc)
+        generated_at = datetime(2026, 12, 15, 23, 0, tzinfo=UTC)
         summary = build_daily_summary(date(2026, 12, 15), [], generated_at)
         self.store.commit_daily_summary(summary)
 

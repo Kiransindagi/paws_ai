@@ -10,16 +10,17 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping, Sequence
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from paws_ai.analytics.engine import (
     AnalyticsEngine,
+    DailyAnalytics,
     compute_daily_analytics,
     format_duration,
 )
 from paws_ai.intelligence.provider import LocalAIError
 from paws_ai.intelligence.settings import LocalAISettings
-from paws_ai.monitoring.database import ActivityStore, DailySummary, build_daily_summary
+from paws_ai.monitoring.database import DailySummary, build_daily_summary
 from paws_ai.monitoring.models import ActivityObservation
 
 RECOMMENDATION_KEYS = (
@@ -43,9 +44,11 @@ class SummaryPrompt:
         idle_seconds: float,
         category_durations_seconds: Mapping[str, float],
         analytics_engine: AnalyticsEngine | None = None,
+        *,
+        analytics: DailyAnalytics | None = None,
     ) -> tuple[str, str]:
         # Build base aggregate
-        aggregate = {
+        aggregate: dict[str, object] = {
             "date": summary_date.isoformat(),
             "active_seconds": round(active_seconds, 1),
             "idle_seconds": round(idle_seconds, 1),
@@ -55,34 +58,36 @@ class SummaryPrompt:
             },
         }
 
-        # Enhance with analytics if available
-        if analytics_engine is not None:
-            analytics = analytics_engine.get_analytics_for_date(summary_date)
-            if analytics is not None:
-                aggregate["analytics"] = {
-                    "productive_seconds": round(analytics.productive_seconds, 1),
-                    "unproductive_seconds": round(analytics.unproductive_seconds, 1),
-                    "neutral_seconds": round(analytics.neutral_seconds, 1),
-                    "work_sessions": [
-                        {
-                            "category": ws.category,
-                            "duration_seconds": round(ws.duration_seconds, 1),
-                            "observation_count": ws.observation_count,
-                        }
-                        for ws in analytics.work_sessions
-                    ],
-                    "context_switch_count": len(analytics.context_switches),
-                    "idle_periods": [
-                        {
-                            "duration_seconds": round(ip.duration_seconds, 1),
-                            "started_at": ip.started_at.isoformat(),
-                            "ended_at": ip.ended_at.isoformat(),
-                        }
-                        for ip in analytics.idle_periods
-                    ],
-                    "productivity_trend": round(analytics.productivity_trend, 2),
-                    "distraction_score": round(analytics.distraction_score, 2),
-                }
+        # Prefer pre-computed analytics so summary prompts work before commit.
+        resolved_analytics = analytics
+        if resolved_analytics is None and analytics_engine is not None:
+            resolved_analytics = analytics_engine.get_analytics_for_date(summary_date)
+
+        if resolved_analytics is not None:
+            aggregate["analytics"] = {
+                "productive_seconds": round(resolved_analytics.productive_seconds, 1),
+                "unproductive_seconds": round(resolved_analytics.unproductive_seconds, 1),
+                "neutral_seconds": round(resolved_analytics.neutral_seconds, 1),
+                "work_sessions": [
+                    {
+                        "category": ws.category,
+                        "duration_seconds": round(ws.duration_seconds, 1),
+                        "observation_count": ws.observation_count,
+                    }
+                    for ws in resolved_analytics.work_sessions
+                ],
+                "context_switch_count": resolved_analytics.total_context_switches,
+                "idle_periods": [
+                    {
+                        "duration_seconds": round(ip.duration_seconds, 1),
+                        "started_at": ip.started_at.isoformat(),
+                        "ended_at": ip.ended_at.isoformat(),
+                    }
+                    for ip in resolved_analytics.idle_periods
+                ],
+                "productivity_trend": round(resolved_analytics.productivity_trend, 2),
+                "distraction_score": round(resolved_analytics.distraction_score, 2),
+            }
 
         system = (
             "You write a concise, supportive daily productivity summary from "
@@ -123,15 +128,18 @@ def build_summary_with_optional_ai(
     provider,
     get_preferences: Callable[[], LocalAISettings],
     analytics_engine: AnalyticsEngine | None = None,
+    *,
+    fallback_to_local: bool = False,
 ):
     """Return a RetentionManager-compatible summary generator.
 
     ``get_preferences`` is read on every summary so changes made in the
-    settings dialog apply to the next maintenance run. The generator always
-    produces the local aggregate. When local AI is enabled and the runtime
-    answers with a valid response, recommendations are added; any failure keeps
-    empty recommendation lists and records the reason in the payload under
-    ``ai_summary_status``.
+    settings dialog apply to the next maintenance run. Analytics are computed
+    independently of Ollama and before summary persistence. When local AI is
+    enabled and responds with valid JSON, recommendations are added. If
+    ``fallback_to_local`` is True, Ollama failures fall back to deterministic
+    local recommendations while preserving full analytics; otherwise the error
+    propagates so ``RetentionManager`` keeps detail observations for retry.
     """
 
     def generate(
@@ -139,7 +147,18 @@ def build_summary_with_optional_ai(
         observations: Sequence[ActivityObservation],
         generated_at: datetime,
     ) -> DailySummary:
-        base = build_daily_summary(summary_date, observations, generated_at)
+        previous_days = (
+            analytics_engine.get_rolling_history(summary_date - timedelta(days=1)).days
+            if analytics_engine is not None
+            else None
+        )
+        daily_analytics = compute_daily_analytics(summary_date, observations, previous_days)
+        base = build_daily_summary(
+            summary_date,
+            observations,
+            generated_at,
+            analytics=daily_analytics,
+        )
         preferences = get_preferences()
         model_name = preferences.model_name
         enabled = preferences.local_ai_enabled and preferences.activity_insights_enabled
@@ -152,6 +171,7 @@ def build_summary_with_optional_ai(
             base.total_idle_seconds,
             base.category_durations_seconds,
             analytics_engine,
+            analytics=daily_analytics,
         )
         try:
             response = provider.chat_json(
@@ -160,7 +180,20 @@ def build_summary_with_optional_ai(
                 user,
             )
             recommendations = validate_recommendations(response.result)
-        except LocalAIError:
+        except LocalAIError as error:
+            if fallback_to_local:
+                fallback = build_local_summary(
+                    summary_date,
+                    observations,
+                    generated_at,
+                    analytics=daily_analytics,
+                )
+                payload = dict(
+                    fallback.payload,
+                    ai_summary_status="fallback_local",
+                    ai_summary_error=type(error).__name__,
+                )
+                return _with_payload(fallback, payload)
             # Propagate so RetentionManager marks the day failed and keeps its
             # observations. Silently committing an aggregate here would let
             # detail be deleted without the requested AI summary.
@@ -185,11 +218,26 @@ def build_local_summary(
     observations: Sequence[ActivityObservation],
     generated_at: datetime,
     analytics_engine: AnalyticsEngine | None = None,
+    *,
+    analytics: DailyAnalytics | None = None,
 ) -> DailySummary:
     """Build a deterministic local summary with heuristic recommendations."""
-    base = build_daily_summary(summary_date, observations, generated_at)
+    resolved_analytics = analytics
+    if resolved_analytics is None:
+        if analytics_engine is not None:
+            previous = analytics_engine.get_rolling_history(summary_date - timedelta(days=1)).days
+            resolved_analytics = compute_daily_analytics(summary_date, observations, previous)
+        else:
+            resolved_analytics = compute_daily_analytics(summary_date, observations)
 
-    recommendations = {
+    base = build_daily_summary(
+        summary_date,
+        observations,
+        generated_at,
+        analytics=resolved_analytics,
+    )
+
+    recommendations: dict[str, list[str]] = {
         "achievements": [],
         "potential_distractions": [],
         "productivity_patterns": [],
@@ -197,10 +245,8 @@ def build_local_summary(
         "priorities_for_tomorrow": [],
     }
 
-    if analytics_engine is not None:
-        analytics = analytics_engine.get_analytics_for_date(summary_date)
-        if analytics is not None:
-            _generate_local_recommendations(analytics, recommendations)
+    if observations or resolved_analytics.total_active_seconds > 0:
+        _generate_local_recommendations(resolved_analytics, recommendations)
 
     payload = dict(base.payload, **recommendations, ai_summary_status="local")
     return _with_payload(base, payload)

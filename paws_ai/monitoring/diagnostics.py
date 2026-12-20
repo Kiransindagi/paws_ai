@@ -1,7 +1,7 @@
 import logging
 import time
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TypeVar
 
 _T = TypeVar("_T")
@@ -16,7 +16,7 @@ def log_monitor_stage(
     observation_count: int = 0,
     processing_duration_ms: float = 0.0,
 ) -> None:
-    timestamp = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+    timestamp = datetime.now(UTC).isoformat(timespec="milliseconds")
     logger.log(
         logging.INFO if success else logging.WARNING,
         "monitor stage=%s timestamp=%s success=%s error_category=%s "

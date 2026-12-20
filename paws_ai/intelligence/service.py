@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from dataclasses import replace
 import hashlib
 import logging
 import queue
@@ -8,6 +7,7 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
@@ -22,6 +22,7 @@ from paws_ai.intelligence.models import (
     ActivityCategory,
     ActivityClassification,
     ClassifiedObservation,
+    InferenceStatus,
 )
 from paws_ai.intelligence.provider import (
     InferenceCancelled,
@@ -47,6 +48,7 @@ class ActivityIntelligenceController(QObject):
     """Run rule-first classification and analysis outside the Qt UI thread."""
 
     runtime_status_changed = Signal(object)
+    inference_status_changed = Signal(object)
     insights_updated = Signal(object)
     pet_event_requested = Signal(object)
     classification_completed = Signal(int, object)
@@ -90,6 +92,16 @@ class ActivityIntelligenceController(QObject):
             available=False,
             error="Ollama status has not been checked.",
         )
+        self._inference_status = InferenceStatus(
+            state="disabled" if not self._preferences.local_ai_enabled else "unavailable",
+            reason=(
+                "Disabled in settings (using rule-based classification)."
+                if not self._preferences.local_ai_enabled
+                else "Ollama status has not been checked yet."
+            ),
+            model_name=self._preferences.model_name,
+            provider_available=False,
+        )
         self._previous: ClassifiedObservation | None = None
         self._classification_cache: dict[
             str,
@@ -97,11 +109,19 @@ class ActivityIntelligenceController(QObject):
         ] = {}
         self._next_inference_at = 0.0
         self._memory_warning_reported = False
+        self._skipped_count = 0
+        self._failure_count = 0
+        self._success_count = 0
+        self._last_classification_ms = 0.0
         self._thread = threading.Thread(
             target=self._run,
             name="PawsActivityIntelligence",
             daemon=True,
         )
+
+    @property
+    def last_classification_ms(self) -> float:
+        return self._last_classification_ms
 
     @property
     def provider(self) -> LocalAIProvider:
@@ -111,6 +131,116 @@ class ActivityIntelligenceController(QObject):
     def runtime_status(self) -> RuntimeStatus:
         with self._status_lock:
             return self._runtime_status
+
+    @property
+    def inference_status(self) -> InferenceStatus:
+        with self._status_lock:
+            return self._inference_status
+
+    def _set_inference_status(
+        self,
+        *,
+        state: str,
+        reason: str,
+        model_name: str,
+        provider_available: bool,
+        last_skip_reason: str | None = None,
+        last_error: str | None = None,
+        available_memory_bytes: int | None = None,
+        required_memory_bytes: int | None = None,
+    ) -> None:
+        with self._status_lock:
+            prev = self._inference_status
+            updated = InferenceStatus(
+                state=state,
+                reason=reason,
+                model_name=model_name,
+                provider_available=provider_available,
+                last_skip_reason=(
+                    prev.last_skip_reason if last_skip_reason is None else last_skip_reason
+                ),
+                last_error=prev.last_error if last_error is None else last_error,
+                available_memory_bytes=(
+                    prev.available_memory_bytes
+                    if available_memory_bytes is None
+                    else available_memory_bytes
+                ),
+                required_memory_bytes=(
+                    prev.required_memory_bytes
+                    if required_memory_bytes is None
+                    else required_memory_bytes
+                ),
+                skipped_count=self._skipped_count,
+                failure_count=self._failure_count,
+                success_count=self._success_count,
+            )
+            self._inference_status = updated
+        self.inference_status_changed.emit(updated)
+
+    def _sync_inference_readiness(self, preferences: LocalAISettings, status: RuntimeStatus) -> None:
+        if not preferences.local_ai_enabled:
+            self._set_inference_status(
+                state="disabled",
+                reason="Disabled in settings (using rule-based classification).",
+                model_name=preferences.model_name,
+                provider_available=status.available,
+            )
+            return
+        if not status.available:
+            self._set_inference_status(
+                state="unavailable",
+                reason=status.error or "Local Ollama runtime is not reachable.",
+                model_name=preferences.model_name,
+                provider_available=False,
+            )
+            return
+        model = next(
+            (item for item in status.models if item.name == preferences.model_name),
+            None,
+        )
+        if model is None:
+            installed = ", ".join(m.name for m in status.models) or "none"
+            self._set_inference_status(
+                state="model_missing",
+                reason=(
+                    f"Model '{preferences.model_name}' is not installed "
+                    f"(installed: {installed})."
+                ),
+                model_name=preferences.model_name,
+                provider_available=True,
+                last_skip_reason="model_missing",
+            )
+            return
+        available_bytes = self._memory_probe()
+        required_bytes = model.size_bytes + _MODEL_MEMORY_RESERVE_BYTES
+        if available_bytes is None or available_bytes < required_bytes:
+            avail_gib = (
+                f"{available_bytes / (1024**3):.1f} GiB"
+                if available_bytes is not None
+                else "unknown"
+            )
+            req_gib = f"{required_bytes / (1024**3):.1f} GiB"
+            self._set_inference_status(
+                state="insufficient_memory",
+                reason=(
+                    f"Skipped: '{model.name}' requires {req_gib} free RAM; "
+                    f"{avail_gib} available (rule-based fallback active)."
+                ),
+                model_name=model.name,
+                provider_available=True,
+                last_skip_reason="insufficient_memory",
+                available_memory_bytes=available_bytes,
+                required_memory_bytes=required_bytes,
+            )
+            return
+        self._set_inference_status(
+            state="ready",
+            reason=f"Ready with '{model.name}' ({available_bytes / (1024**3):.1f} GiB free).",
+            model_name=model.name,
+            provider_available=True,
+            available_memory_bytes=available_bytes,
+            required_memory_bytes=required_bytes,
+        )
 
     def start_background(self) -> None:
         if self._thread.ident is None:
@@ -177,6 +307,7 @@ class ActivityIntelligenceController(QObject):
             != preferences.activity_insights_enabled
         ):
             self._reset_context_requested.set()
+        self._sync_inference_readiness(preferences, self.runtime_status)
 
     def refresh_runtime(self) -> None:
         self.start_background()
@@ -259,6 +390,8 @@ class ActivityIntelligenceController(QObject):
         with self._status_lock:
             self._runtime_status = status
         self.runtime_status_changed.emit(status)
+        preferences, _ = self._preferences_snapshot()
+        self._sync_inference_readiness(preferences, status)
         if status.available:
             logger.info(
                 "Local Ollama runtime available; discovered %d installed models.",
@@ -272,6 +405,7 @@ class ActivityIntelligenceController(QObject):
         observation_id: int,
         observation: ActivityObservation,
     ) -> None:
+        started_at = time.perf_counter()
         preferences, inference_revision = self._preferences_snapshot()
         classification_observation = (
             observation
@@ -342,6 +476,12 @@ class ActivityIntelligenceController(QObject):
             )
             return
 
+        self._last_classification_ms = (time.perf_counter() - started_at) * 1000.0
+        logger.debug(
+            "intelligence stage=classification source=%s duration_ms=%.1f",
+            result.source.value,
+            self._last_classification_ms,
+        )
         self._previous = ClassifiedObservation(classification_observation, result)
         self.classification_completed.emit(observation_id, result)
         if (
@@ -369,20 +509,73 @@ class ActivityIntelligenceController(QObject):
         preferences: LocalAISettings,
         inference_revision: int,
     ) -> ActivityClassification:
-        if (
-            not preferences.local_ai_enabled
-            or observation.is_idle
-            or observation.ocr_suppressed_sensitive
-            or time.monotonic() < self._next_inference_at
-        ):
+        if not preferences.local_ai_enabled:
+            self._set_inference_status(
+                state="disabled",
+                reason="Disabled in settings (using rule-based classification).",
+                model_name=preferences.model_name,
+                provider_available=self.runtime_status.available,
+            )
+            return fallback
+        if observation.is_idle or observation.ocr_suppressed_sensitive:
+            self._skipped_count += 1
+            reason = (
+                "observation_idle"
+                if observation.is_idle
+                else "ocr_suppressed_sensitive"
+            )
+            self._set_inference_status(
+                state="ready" if self.runtime_status.available else "unavailable",
+                reason=f"Skipped local inference ({reason}); rule result retained.",
+                model_name=preferences.model_name,
+                provider_available=self.runtime_status.available,
+                last_skip_reason=reason,
+            )
+            return fallback
+        if time.monotonic() < self._next_inference_at:
+            self._skipped_count += 1
+            self._set_inference_status(
+                state="rate_limited",
+                reason="Waiting for inference interval; rule result retained.",
+                model_name=preferences.model_name,
+                provider_available=self.runtime_status.available,
+                last_skip_reason="rate_limited",
+            )
             return fallback
 
         status = self.runtime_status
+        if not status.available:
+            self._skipped_count += 1
+            self._set_inference_status(
+                state="unavailable",
+                reason=status.error or "Local Ollama runtime is not reachable.",
+                model_name=preferences.model_name,
+                provider_available=False,
+                last_skip_reason="provider_unavailable",
+            )
+            return fallback
         model = next(
             (item for item in status.models if item.name == preferences.model_name),
             None,
         )
-        if not status.available or model is None:
+        if model is None:
+            self._skipped_count += 1
+            installed = ", ".join(m.name for m in status.models) or "none"
+            logger.warning(
+                "Skipping local inference: model '%s' is not installed (installed: %s).",
+                preferences.model_name,
+                installed,
+            )
+            self._set_inference_status(
+                state="model_missing",
+                reason=(
+                    f"Model '{preferences.model_name}' is not installed "
+                    f"(installed: {installed})."
+                ),
+                model_name=preferences.model_name,
+                provider_available=True,
+                last_skip_reason="model_missing",
+            )
             return fallback
         if not self._has_memory_headroom(model):
             return fallback
@@ -416,6 +609,17 @@ class ActivityIntelligenceController(QObject):
                 confidence_threshold=preferences.confidence_threshold,
                 use_ocr=preferences.ocr_classification_enabled,
             )
+            self._success_count += 1
+            self._set_inference_status(
+                state="active",
+                reason=(
+                    f"Classified via '{preferences.model_name}' "
+                    f"in {response.latency_seconds:.2f}s."
+                ),
+                model_name=preferences.model_name,
+                provider_available=True,
+                last_error="",
+            )
             logger.info(
                 "Local activity classification completed in %.2f seconds.",
                 response.latency_seconds,
@@ -425,6 +629,17 @@ class ActivityIntelligenceController(QObject):
             logger.info("Local activity inference was cancelled.")
             return fallback
         except (InvalidClassification, LocalAIError) as error:
+            self._failure_count += 1
+            self._set_inference_status(
+                state="failed",
+                reason=(
+                    f"Inference failed ({type(error).__name__}); "
+                    "rule-based classification remains active."
+                ),
+                model_name=preferences.model_name,
+                provider_available=status.available,
+                last_error=f"{type(error).__name__}: {error}",
+            )
             logger.warning(
                 "Local activity inference failed (%s); retaining rule result.",
                 type(error).__name__,
@@ -441,11 +656,33 @@ class ActivityIntelligenceController(QObject):
         if available is not None and available >= required:
             self._memory_warning_reported = False
             return True
+        avail_gib = (
+            f"{available / (1024**3):.1f} GiB"
+            if available is not None
+            else "unknown"
+        )
+        req_gib = f"{required / (1024**3):.1f} GiB"
+        self._skipped_count += 1
+        self._set_inference_status(
+            state="insufficient_memory",
+            reason=(
+                f"Skipped: '{model.name}' requires {req_gib} free RAM; "
+                f"{avail_gib} available (rule-based fallback active)."
+            ),
+            model_name=model.name,
+            provider_available=self.runtime_status.available,
+            last_skip_reason="insufficient_memory",
+            available_memory_bytes=available,
+            required_memory_bytes=required,
+        )
         if not self._memory_warning_reported:
             self._memory_warning_reported = True
             logger.warning(
-                "Skipping local inference because available system memory is "
-                "below the conservative model requirement."
+                "Skipping local inference for model '%s' because available system "
+                "memory (%s) is below the conservative requirement (%s).",
+                model.name,
+                avail_gib,
+                req_gib,
             )
             self.error_occurred.emit(
                 "Local inference is paused because the selected model does not "

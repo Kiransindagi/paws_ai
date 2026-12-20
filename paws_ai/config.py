@@ -1,5 +1,5 @@
-import os
 import math
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -51,6 +51,10 @@ class Settings:
     summary_retention_from_env: bool = False
     local_ai_enabled: bool = False
     activity_insights_enabled: bool = False
+    local_ai_model: str = ""
+    local_ai_enabled_from_env: bool = False
+    activity_insights_enabled_from_env: bool = False
+    local_ai_model_from_env: bool = False
     activity_database_path: Path = field(
         default_factory=_default_activity_database_path
     )
@@ -89,6 +93,10 @@ class Settings:
             summary_retention_from_env="PAWS_SUMMARY_RETENTION_DAYS" in os.environ,
             local_ai_enabled=_parse_bool("PAWS_LOCAL_AI_ENABLED", False),
             activity_insights_enabled=_parse_bool("PAWS_ACTIVITY_INSIGHTS_ENABLED", False),
+            local_ai_model=os.getenv("PAWS_LOCAL_AI_MODEL", "").strip(),
+            local_ai_enabled_from_env="PAWS_LOCAL_AI_ENABLED" in os.environ,
+            activity_insights_enabled_from_env="PAWS_ACTIVITY_INSIGHTS_ENABLED" in os.environ,
+            local_ai_model_from_env="PAWS_LOCAL_AI_MODEL" in os.environ,
             activity_database_path=Path(
                 os.getenv(
                     "PAWS_ACTIVITY_DATABASE",

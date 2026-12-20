@@ -8,19 +8,16 @@ and animated shadows for depth.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable
 from datetime import date
-from math import cos, pi, sin
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import (
     QEasingCurve,
+    QObject,
     QParallelAnimationGroup,
     QPropertyAnimation,
-    QRect,
     QRectF,
-    QSequentialAnimationGroup,
     Qt,
     QTimer,
 )
@@ -30,9 +27,7 @@ from PySide6.QtGui import (
     QFont,
     QLinearGradient,
     QPainter,
-    QPainterPath,
     QPen,
-    QRadialGradient,
 )
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -48,7 +43,6 @@ from PySide6.QtWidgets import (
     QListWidget,
     QMainWindow,
     QMessageBox,
-    QProgressBar,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -61,22 +55,22 @@ from PySide6.QtWidgets import (
 )
 
 from paws_ai.dashboard.charts import CategoryBarChart, DailyUsageChart
+from paws_ai.dashboard.components import ACCENT_AMBER as _COMP_AMBER
+from paws_ai.dashboard.components import ACCENT_BLUE as _COMP_BLUE
+from paws_ai.dashboard.components import ACCENT_CYAN as _COMP_CYAN
+from paws_ai.dashboard.components import ACCENT_GREEN as _COMP_GREEN
+from paws_ai.dashboard.components import BG_SIDEBAR as _COMP_SIDEBAR
+from paws_ai.dashboard.components import BORDER_SUBTLE as _COMP_BORDER
+from paws_ai.dashboard.components import TEXT_MUTED as _COMP_MUTED
+from paws_ai.dashboard.components import TEXT_PRIMARY as _COMP_TEXT
 from paws_ai.dashboard.components import (
-    ACCENT_AMBER as _COMP_AMBER,
-    ACCENT_BLUE as _COMP_BLUE,
-    ACCENT_CYAN as _COMP_CYAN,
-    ACCENT_GREEN as _COMP_GREEN,
     ActivityTimeline,
-    BG_SIDEBAR as _COMP_SIDEBAR,
-    BORDER_SUBTLE as _COMP_BORDER,
     ConnectionStatus,
     InsightPanel,
     MetricCard,
     PremiumCard,
     SectionHeader,
     StatusIndicator,
-    TEXT_MUTED as _COMP_MUTED,
-    TEXT_PRIMARY as _COMP_TEXT,
 )
 from paws_ai.dashboard.data import DashboardData, DashboardSnapshot, DaySnapshot
 from paws_ai.dashboard.workers import DashboardWorkerManager
@@ -94,9 +88,7 @@ from paws_ai.retention_settings import (
 )
 
 if TYPE_CHECKING:
-    from paws_ai.monitoring.monitor import ActivityMonitor
-    from paws_ai.intelligence.summary import AISummaryGenerator
-    from paws_ai.pet_widget import PetWidget
+    pass
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -123,39 +115,49 @@ _ACCENT_VIOLET = "#B08DFF"
 # Glass gradients - more subtle and premium
 _GLASS_ELEVATED = (
     "qlineargradient(x1:0, y1:0, x2:0, y2:1, "
-    "stop:0 rgba(255,255,255,0.08), stop:0.4 rgba(255,255,255,0.04), stop:1 rgba(255,255,255,0.015))"
+    "stop:0 rgba(255,255,255,0.08), "
+    "stop:0.4 rgba(255,255,255,0.04), "
+    "stop:1 rgba(255,255,255,0.015))"
 )
 _GLASS_SUBTLE = (
     "qlineargradient(x1:0, y1:0, x2:0, y2:1, "
-    "stop:0 rgba(255,255,255,0.04), stop:1 rgba(255,255,255,0.01))"
+    "stop:0 rgba(255,255,255,0.04), "
+    "stop:1 rgba(255,255,255,0.01))"
 )
 _GLASS_INTERACTIVE = (
     "qlineargradient(x1:0, y1:0, x2:0, y2:1, "
-    "stop:0 rgba(255,255,255,0.07), stop:1 rgba(255,255,255,0.025))"
+    "stop:0 rgba(255,255,255,0.07), "
+    "stop:1 rgba(255,255,255,0.025))"
 )
 _GLASS_INTERACTIVE_HOVER = (
     "qlineargradient(x1:0, y1:0, x2:0, y2:1, "
-    "stop:0 rgba(255,255,255,0.12), stop:1 rgba(255,255,255,0.05))"
+    "stop:0 rgba(255,255,255,0.12), "
+    "stop:1 rgba(255,255,255,0.05))"
 )
 _GLASS_ACCENT_BLUE = (
     "qlineargradient(x1:0, y1:0, x2:0, y2:1, "
-    "stop:0 rgba(94,166,255,0.18), stop:1 rgba(94,166,255,0.05))"
+    "stop:0 rgba(94,166,255,0.18), "
+    "stop:1 rgba(94,166,255,0.05))"
 )
 _GLASS_ACCENT_GREEN = (
     "qlineargradient(x1:0, y1:0, x2:0, y2:1, "
-    "stop:0 rgba(80,227,176,0.18), stop:1 rgba(80,227,176,0.05))"
+    "stop:0 rgba(80,227,176,0.18), "
+    "stop:1 rgba(80,227,176,0.05))"
 )
 _GLASS_ACCENT_AMBER = (
     "qlineargradient(x1:0, y1:0, x2:0, y2:1, "
-    "stop:0 rgba(255,192,80,0.18), stop:1 rgba(255,192,80,0.05))"
+    "stop:0 rgba(255,192,80,0.18), "
+    "stop:1 rgba(255,192,80,0.05))"
 )
 _GLASS_ACCENT_ROSE = (
     "qlineargradient(x1:0, y1:0, x2:0, y2:1, "
-    "stop:0 rgba(255,122,160,0.18), stop:1 rgba(255,122,160,0.05))"
+    "stop:0 rgba(255,122,160,0.18), "
+    "stop:1 rgba(255,122,160,0.05))"
 )
 _GLASS_ACCENT_VIOLET = (
     "qlineargradient(x1:0, y1:0, x2:0, y2:1, "
-    "stop:0 rgba(176,141,255,0.18), stop:1 rgba(176,141,255,0.05))"
+    "stop:0 rgba(176,141,255,0.18), "
+    "stop:1 rgba(176,141,255,0.05))"
 )
 
 _BORDER_SUBTLE = "rgba(255,255,255,0.04)"
@@ -249,22 +251,48 @@ QFrame.glass-interactive:hover {{
     background: {_GLASS_INTERACTIVE_HOVER};
     border-color: {_BORDER_HIGHLIGHT};
 }}
-QFrame.glass-accent-blue {{ background: {_GLASS_ACCENT_BLUE}; border-color: rgba(94,166,255,0.35); }}
-QFrame.glass-accent-green {{ background: {_GLASS_ACCENT_GREEN}; border-color: rgba(80,227,176,0.35); }}
-QFrame.glass-accent-amber {{ background: {_GLASS_ACCENT_AMBER}; border-color: rgba(255,192,80,0.35); }}
-QFrame.glass-accent-rose {{ background: {_GLASS_ACCENT_ROSE}; border-color: rgba(255,122,160,0.35); }}
-QFrame.glass-accent-violet {{ background: {_GLASS_ACCENT_VIOLET}; border-color: rgba(176,141,255,0.35); }}
+QFrame.glass-accent-blue {{
+    background: {_GLASS_ACCENT_BLUE};
+    border-color: rgba(94,166,255,0.35);
+}}
+QFrame.glass-accent-green {{
+    background: {_GLASS_ACCENT_GREEN};
+    border-color: rgba(80,227,176,0.35);
+}}
+QFrame.glass-accent-amber {{
+    background: {_GLASS_ACCENT_AMBER};
+    border-color: rgba(255,192,80,0.35);
+}}
+QFrame.glass-accent-rose {{
+    background: {_GLASS_ACCENT_ROSE};
+    border-color: rgba(255,122,160,0.35);
+}}
+QFrame.glass-accent-violet {{
+    background: {_GLASS_ACCENT_VIOLET};
+    border-color: rgba(176,141,255,0.35);
+}}
 
 /* ─── Labels ─── */
 QLabel {{ color: {_TEXT_PRIMARY}; background: transparent; }}
 QLabel.muted {{ color: {_TEXT_MUTED}; }}
 QLabel.secondary {{ color: {_TEXT_SECONDARY}; }}
 QLabel.value {{ font-size: 32px; font-weight: 700; color: {_TEXT_PRIMARY}; }}
-QLabel.value-sm {{ font-size: 22px; font-weight: 600; color: {_TEXT_PRIMARY}; }}
+QLabel.value-sm {{
+        font-size: 22px; font-weight: 600; color: {_TEXT_PRIMARY};
+    }}
 QLabel.caption {{ font-size: 11px; color: {_TEXT_MUTED}; }}
-QLabel.title {{ font-size: 11px; font-weight: 600; color: {_TEXT_SECONDARY}; text-transform: uppercase; letter-spacing: 0.6px; }}
-QLabel.section-title {{ font-size: 28px; font-weight: 700; color: {_TEXT_PRIMARY}; }}
-QLabel.badge {{ font-size: 10px; font-weight: 600; padding: 3px 10px; border-radius: {_RADIUS_PILL}px; background: rgba(255,255,255,0.08); }}
+QLabel.title {{
+    font-size: 11px; font-weight: 600; color: {_TEXT_SECONDARY};
+    text-transform: uppercase; letter-spacing: 0.6px;
+}}
+QLabel.section-title {{
+        font-size: 28px; font-weight: 700; color: {_TEXT_PRIMARY};
+    }}
+QLabel.badge {{
+    font-size: 10px; font-weight: 600;
+    padding: 3px 10px; border-radius: {_RADIUS_PILL}px;
+    background: rgba(255,255,255,0.08);
+}}
 
 /* ─── Buttons ─── */
 QPushButton {{
@@ -282,9 +310,14 @@ QPushButton:hover {{
     border-color: {_BORDER_HIGHLIGHT};
 }}
 QPushButton:pressed {{ background: rgba(255,255,255,0.04); }}
-QPushButton:disabled {{ color: {_TEXT_MUTED}; background: rgba(255,255,255,0.02); border-color: {_BORDER_SUBTLE}; }}
+QPushButton:disabled {{
+    color: {_TEXT_MUTED};
+    background: rgba(255,255,255,0.02);
+    border-color: {_BORDER_SUBTLE};
+}}
 QPushButton#primary {{
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {_ACCENT_BLUE}, stop:1 {_ACCENT_CYAN});
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+        stop:0 {_ACCENT_BLUE}, stop:1 {_ACCENT_CYAN});
     border: none;
     color: #090C12;
     font-weight: 600;
@@ -292,12 +325,22 @@ QPushButton#primary {{
 }}
 QPushButton#primary:hover {{ filter: brightness(1.08); }}
 QPushButton#danger {{
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,122,160,0.25), stop:1 rgba(255,122,160,0.08));
+    background: qlineargradient(
+        x1:0, y1:0, x2:0, y2:1,
+        stop:0 rgba(255,122,160,0.25),
+        stop:1 rgba(255,122,160,0.08)
+    );
     border-color: rgba(255,122,160,0.45);
     color: #FFB3C6;
     border-radius: {_RADIUS_MD}px;
 }}
-QPushButton#danger:hover {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,122,160,0.4), stop:1 rgba(255,122,160,0.15)); }}
+QPushButton#danger:hover {{
+    background: qlineargradient(
+        x1:0, y1:0, x2:0, y2:1,
+        stop:0 rgba(255,122,160,0.4),
+        stop:1 rgba(255,122,160,0.15)
+    );
+}}
 
 /* ─── Inputs ─── */
 QComboBox, QDoubleSpinBox, QSlider {{
@@ -311,18 +354,56 @@ QComboBox, QDoubleSpinBox, QSlider {{
 QComboBox:hover, QDoubleSpinBox:hover {{ border-color: {_BORDER_HIGHLIGHT}; }}
 QComboBox:focus, QDoubleSpinBox:focus {{ border-color: {_ACCENT_BLUE}; }}
 QComboBox::drop-down {{ border: none; width: 24px; }}
-QComboBox::down-arrow {{ image: none; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 6px solid {_TEXT_SECONDARY}; margin-right: 8px; }}
-QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {{ border: none; background: transparent; width: 20px; }}
-QSlider::groove:horizontal {{ height: 4px; background: rgba(255,255,255,0.06); border-radius: 2px; }}
-QSlider::handle:horizontal {{ width: 18px; height: 18px; margin: -7px 0; border-radius: 9px; background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {_ACCENT_BLUE}, stop:1 {_ACCENT_CYAN}); border: 2px solid #090C12; }}
-QSlider::handle:horizontal:hover {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #7AB0FF, stop:1 #3AE8F0); }}
-QSlider::sub-page:horizontal {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {_ACCENT_BLUE}, stop:1 {_ACCENT_CYAN}); border-radius: 2px; }}
+QComboBox::down-arrow {{
+    image: none;
+    border-left: 5px solid transparent;
+    border-right: 5px solid transparent;
+    border-top: 6px solid {_TEXT_SECONDARY};
+    margin-right: 8px;
+}}
+QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {{
+    border: none; background: transparent; width: 20px;
+}}
+QSlider::groove:horizontal {{
+    height: 4px;
+    background: rgba(255,255,255,0.06);
+    border-radius: 2px;
+}}
+QSlider::handle:horizontal {{
+    width: 18px; height: 18px; margin: -7px 0; border-radius: 9px;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+        stop:0 {_ACCENT_BLUE}, stop:1 {_ACCENT_CYAN});
+    border: 2px solid #090C12;
+}}
+QSlider::handle:horizontal:hover {{
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+        stop:0 #7AB0FF, stop:1 #3AE8F0);
+}}
+QSlider::sub-page:horizontal {{
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+        stop:0 {_ACCENT_BLUE}, stop:1 {_ACCENT_CYAN});
+    border-radius: 2px;
+}}
 
 /* ─── CheckBox (GlassSwitch uses custom paint, this is fallback) ─── */
 QCheckBox {{ spacing: {_SPACING_MD}px; color: {_TEXT_PRIMARY}; }}
-QCheckBox::indicator {{ width: 20px; height: 20px; border-radius: 6px; border: 2px solid {_BORDER_DEFAULT}; background: {_GLASS_SUBTLE}; }}
+QCheckBox::indicator {{
+    width: 20px; height: 20px; border-radius: 6px;
+    border: 2px solid {_BORDER_DEFAULT};
+    background: {_GLASS_SUBTLE};
+}}
 QCheckBox::indicator:hover {{ border-color: {_BORDER_HIGHLIGHT}; }}
-QCheckBox::indicator:checked {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {_ACCENT_BLUE}, stop:1 {_ACCENT_CYAN}); border-color: {_ACCENT_BLUE}; image: url(data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMTIiIGhlaWdodD0iOSIgdmlld0JveD0iMCAwIDEyIDkiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHBhdGggZD0iTTEgNC41TDQuNSA4TDExIDEiIHN0cm9rZT0iIzAwMDAwMCIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48L3N2Zz4=); }}
+QCheckBox::indicator:checked {{
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+        stop:0 {_ACCENT_BLUE}, stop:1 {_ACCENT_CYAN});
+    border-color: {_ACCENT_BLUE};
+    image: url(data:image/svg+xml;base64,
+        PHN2ZyB3aWR0aD0iMTIiIGhlaWdodD0iOSIgdmlld0JveD0iMCAwIDEyIDki
+        IGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+
+        PHBhdGggZD0iTTEgNC41TDQuNSA4TDExIDEiIHN0cm9rZT0iIzAwMDAwMCIgc3Ry
+        b2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48L3N2Zz4=);
+}}
+
 
 /* ─── Tables ─── */
 QTableWidget {{
@@ -333,8 +414,13 @@ QTableWidget {{
     outline: none;
     alternate-background-color: rgba(255,255,255,0.015);
 }}
-QTableWidget::item {{ padding: {_SPACING_MD}px {_SPACING_LG}px; border-bottom: 1px solid {_BORDER_SUBTLE}; }}
-QTableWidget::item:selected {{ background: rgba(94,166,255,0.12); }}
+QTableWidget::item {{
+    padding: {_SPACING_MD}px {_SPACING_LG}px;
+    border-bottom: 1px solid {_BORDER_SUBTLE};
+}}
+QTableWidget::item:selected {{
+    background: rgba(94,166,255,0.12);
+}}
 QHeaderView::section {{
     background: transparent;
     color: {_TEXT_MUTED};
@@ -359,14 +445,30 @@ QListWidget#aiList::item {{ padding: 10px 14px; border-radius: {_RADIUS_MD}px; }
 QListWidget#aiList::item:hover {{ background: rgba(255,255,255,0.03); }}
 
 /* ─── Scrollbars ─── */
-QScrollBar:vertical {{ background: transparent; width: 6px; margin: 0; }}
-QScrollBar::handle:vertical {{ background: rgba(255,255,255,0.12); border-radius: 3px; min-height: 30px; }}
-QScrollBar::handle:vertical:hover {{ background: rgba(255,255,255,0.22); }}
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
-QScrollBar:horizontal {{ background: transparent; height: 6px; margin: 0; }}
-QScrollBar::handle:horizontal {{ background: rgba(255,255,255,0.12); border-radius: 3px; min-width: 30px; }}
-QScrollBar::handle:horizontal:hover {{ background: rgba(255,255,255,0.22); }}
-QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; }}
+QScrollBar:vertical {{
+    background: transparent; width: 6px; margin: 0;
+}}
+QScrollBar::handle:vertical {{
+    background: rgba(255,255,255,0.12);
+    border-radius: 3px; min-height: 30px;
+}}
+QScrollBar::handle:vertical:hover {{
+    background: rgba(255,255,255,0.22);
+}}
+QScrollBar::add-line:vertical,
+QScrollBar::sub-line:vertical {{ height: 0; }}
+QScrollBar:horizontal {{
+    background: transparent; height: 6px; margin: 0;
+}}
+QScrollBar::handle:horizontal {{
+    background: rgba(255,255,255,0.12);
+    border-radius: 3px; min-width: 30px;
+}}
+QScrollBar::handle:horizontal:hover {{
+    background: rgba(255,255,255,0.22);
+}}
+QScrollBar::add-line:horizontal,
+QScrollBar::sub-line:horizontal {{ width: 0; }}
 
 /* ─── ProgressBar ─── */
 QProgressBar {{
@@ -379,13 +481,17 @@ QProgressBar {{
     font-weight: 500;
 }}
 QProgressBar::chunk {{
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {_ACCENT_BLUE}, stop:1 {_ACCENT_CYAN});
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+        stop:0 {_ACCENT_BLUE}, stop:1 {_ACCENT_CYAN});
     border-radius: {_RADIUS_PILL}px;
 }}
 
 /* ─── Reduced Motion ─── */
 @media (prefers-reduced-motion: reduce) {{
-    * {{ animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }}
+    * {{
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+    }}
 }}
 """
 
@@ -628,7 +734,12 @@ class StatCard(GlassCard):
 class PulseRing(QFrame):
     """Animated pulse ring for status indicators."""
 
-    def __init__(self, color: str = _ACCENT_GREEN, size: int = 48, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        color: str = _ACCENT_GREEN,
+        size: int = 48,
+        parent: QWidget | None = None,
+    ) -> None:
         super().__init__(parent)
         self._color = color
         self._size = size
@@ -699,99 +810,6 @@ class PulseRing(QFrame):
         super().closeEvent(event)
 
 
-class Sparkline(QWidget):
-    """Mini trend chart - simple line sparkline."""
-
-    def __init__(
-        self,
-        data: Sequence[float] = (),
-        color: str = _ACCENT_BLUE,
-        width: int = 80,
-        height: int = 32,
-        parent: QWidget | None = None,
-    ) -> None:
-        super().__init__(parent)
-        self._data = list(data)
-        self._color = color
-        self.setFixedSize(width, height)
-        self._draw_progress = 0.0
-        self._animation: QPropertyAnimation | None = None
-
-    def set_data(self, data: Sequence[float]) -> None:
-        self._data = list(data)
-        self._animate_draw()
-
-    def _animate_draw(self) -> None:
-        if self._animation:
-            self._animation.stop()
-        self._draw_progress = 0.0
-        self._animation = QPropertyAnimation(self, b"_draw_progress", self)
-        self._animation.setDuration(1200)
-        self._animation.setStartValue(0.0)
-        self._animation.setEndValue(1.0)
-        self._animation.setEasingCurve(QEasingCurve.Type.OutCubic)
-        self._animation.start()
-
-    def paintEvent(self, event) -> None:  # noqa: N802
-        if not self._data:
-            return
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-
-        rect = self.rect()
-        margin = 4
-        w = rect.width() - 2 * margin
-        h = rect.height() - 2 * margin
-
-        min_val = min(self._data)
-        max_val = max(self._data)
-        val_range = max_val - min_val if max_val != min_val else 1
-
-        # Draw area gradient
-        path = QPainterPath()
-        path.moveTo(margin, rect.bottom() - margin)
-        visible_points = int(len(self._data) * self._draw_progress)
-        for i in range(min(visible_points, len(self._data))):
-            x = margin + (w * i / max(1, len(self._data) - 1))
-            y = rect.bottom() - margin - (h * (self._data[i] - min_val) / val_range)
-            path.lineTo(x, y)
-        path.lineTo(margin + w * min(1, self._draw_progress), rect.bottom() - margin)
-        path.closeSubpath()
-
-        gradient = QLinearGradient(0, rect.top(), 0, rect.bottom())
-        gradient.setColorAt(0, QColor(self._color))
-        gradient.setColorAt(0, QColor(self._color))
-        gradient.setColorAt(1, QColor(self._color))
-        gradient.setColorAt(1, QColor(0, 0, 0, 0))
-        painter.fillPath(path, QBrush(gradient))
-
-        # Draw line
-        pen = QPen(QColor(self._color))
-        pen.setWidth(2)
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-        painter.setPen(pen)
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-
-        line_path = QPainterPath()
-        line_path.moveTo(margin, rect.bottom() - margin - (h * (self._data[0] - min_val) / val_range))
-        for i in range(1, min(visible_points, len(self._data))):
-            x = margin + (w * i / max(1, len(self._data) - 1))
-            y = rect.bottom() - margin - (h * (self._data[i] - min_val) / val_range)
-            line_path.lineTo(x, y)
-        painter.drawPath(line_path)
-        painter.end()
-
-    def get_draw_progress(self) -> float:
-        return self._draw_progress
-
-    def set_draw_progress(self, value: float) -> None:
-        self._draw_progress = value
-        self.update()
-
-    draw_progress = property(get_draw_progress, set_draw_progress)
-
-
 class GlassSwitch(QCheckBox):
     """Animated toggle switch with glass styling."""
 
@@ -825,17 +843,18 @@ class GlassSwitch(QCheckBox):
         track_rect = QRectF(0, (self.height() - track_height) / 2, track_width, track_height)
         track_radius = track_height / 2
 
-        if self.isChecked():
-            track_color = QColor(_ACCENT_BLUE)
-        else:
-            track_color = QColor(255, 255, 255, 30)
+        track_color = QColor(_ACCENT_BLUE) if self.isChecked() else QColor(255, 255, 255, 30)
 
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(track_color)
         painter.drawRoundedRect(track_rect, track_radius, track_radius)
 
         # Thumb
-        thumb_x = track_rect.left() + margin + self._thumb_position * (track_width - thumb_size - 2 * margin)
+        thumb_x = (
+            track_rect.left()
+            + margin
+            + self._thumb_position * (track_width - thumb_size - 2 * margin)
+        )
         thumb_y = track_rect.top() + margin
         thumb_rect = QRectF(thumb_x, thumb_y, thumb_size, thumb_size)
 
@@ -853,8 +872,14 @@ class GlassSwitch(QCheckBox):
             font = QFont()
             font.setPointSize(13)
             painter.setFont(font)
-            label_rect = QRectF(track_width + 12, 0, self.width() - track_width - 12, self.height())
-            painter.drawText(label_rect, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self.text())
+            label_rect = QRectF(
+                track_width + 12, 0, self.width() - track_width - 12, self.height()
+            )
+            painter.drawText(
+                label_rect,
+                Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                self.text(),
+            )
 
         painter.end()
 
@@ -881,7 +906,13 @@ class GlassSwitch(QCheckBox):
 class GlassAccordion(QWidget):
     """Collapsible glass section with smooth height animation."""
 
-    def __init__(self, title: str, icon: str = "", accent_color: str = _ACCENT_BLUE, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        title: str,
+        icon: str = "",
+        accent_color: str = _ACCENT_BLUE,
+        parent: QWidget | None = None,
+    ) -> None:
         super().__init__(parent)
         self._accent_color = accent_color
         self._expanded = False
@@ -930,7 +961,9 @@ class GlassAccordion(QWidget):
         # Accent line
         self._accent_line = QFrame()
         self._accent_line.setFixedHeight(2)
-        self._accent_line.setStyleSheet(f"background: {accent_color}; border-radius: 1px; border: none;")
+        self._accent_line.setStyleSheet(
+            "background: " + accent_color + "; border-radius: 1px; border: none;"
+        )
         self._accent_line.hide()
 
         main_layout = QVBoxLayout(self)
@@ -1101,6 +1134,9 @@ class DashboardWindow(QMainWindow):
         self._sensitive_title_terms = sensitive_title_terms
         self._confirm = confirm or self._default_confirm
         self._snapshot: DashboardSnapshot | None = None
+        self._latest_analytics: object | None = None
+        self._monitoring_health: object | None = None
+        self._inference_status: object | None = None
 
         # Worker manager for background operations
         self._worker_manager = DashboardWorkerManager(self._data, self)
@@ -1115,8 +1151,34 @@ class DashboardWindow(QMainWindow):
         # Connect signals
         if self._intelligence is not None:
             self._intelligence.runtime_status_changed.connect(self._on_runtime_status)
+            classification_completed = getattr(
+                self._intelligence,
+                "classification_completed",
+                None,
+            )
+            if classification_completed is not None and hasattr(classification_completed, "connect"):
+                classification_completed.connect(self._on_activity_updated)
+            inference_status_changed = getattr(
+                self._intelligence,
+                "inference_status_changed",
+                None,
+            )
+            if inference_status_changed is not None and hasattr(inference_status_changed, "connect"):
+                inference_status_changed.connect(self._on_inference_status_changed)
+            initial_inf = getattr(self._intelligence, "inference_status", None)
+            if initial_inf is not None:
+                self._inference_status = initial_inf
         if self._monitoring is not None:
             self._monitoring.monitoring_changed.connect(self._on_monitoring_changed)
+            status_changed = getattr(self._monitoring, "status_changed", None)
+            if status_changed is not None and hasattr(status_changed, "connect"):
+                status_changed.connect(self._on_monitoring_status_changed)
+            observation_saved = getattr(self._monitoring, "observation_saved", None)
+            if observation_saved is not None and hasattr(observation_saved, "connect"):
+                observation_saved.connect(self._on_activity_updated)
+            initial_health = getattr(self._monitoring, "health_snapshot", None)
+            if callable(initial_health):
+                self._monitoring_health = initial_health()
 
         # Initial load - synchronous for test reliability, async in production
         # Check if we're in test mode (offscreen platform)
@@ -1125,9 +1187,18 @@ class DashboardWindow(QMainWindow):
             # Synchronous load for tests
             today = self._today_provider()
             self._snapshot = self._data.snapshot(today)
+            timeline = (
+                self._data.timeline(today) if self._snapshot.today is not None else []
+            )
+            analytics = (
+                self._data.get_analytics_for_date(today)
+                if self._snapshot.today is not None
+                else None
+            )
+            self._latest_analytics = analytics
             self._refresh_overview(today)
-            self._refresh_activity(today)
-            self._refresh_ai()
+            self._refresh_activity(today, timeline=timeline, analytics=analytics)
+            self._refresh_ai(analytics=analytics)
             self._refresh_memory()
             self._refresh_pet()
             self._refresh_privacy()
@@ -1148,7 +1219,10 @@ class DashboardWindow(QMainWindow):
         sidebar_container = QWidget(objectName="sidebarContainer")
         sidebar_container.setFixedWidth(236)
         sidebar_container.setStyleSheet(
-            f"#sidebarContainer {{ background-color: {_COMP_SIDEBAR}; border-right: 1px solid {_COMP_BORDER}; }}"
+            f"#sidebarContainer {{ "
+            f"background-color: {_COMP_SIDEBAR}; "
+            f"border-right: 1px solid {_COMP_BORDER}; "
+            f"}}"
         )
         sb_layout = QVBoxLayout(sidebar_container)
         sb_layout.setContentsMargins(14, 18, 14, 14)
@@ -1158,7 +1232,8 @@ class DashboardWindow(QMainWindow):
         brand_box.setSpacing(2)
         brand_title = QLabel("PAWS AI")
         brand_title.setStyleSheet(
-            f"color: {_COMP_TEXT}; font-size: 16px; font-weight: 700; letter-spacing: 0.5px; background: transparent;"
+            f"color: {_COMP_TEXT}; font-size: 16px; font-weight: 700; "
+            f"letter-spacing: 0.5px; background: transparent;"
         )
         brand_sub = QLabel("Desktop Companion")
         brand_sub.setStyleSheet(
@@ -1187,7 +1262,10 @@ class DashboardWindow(QMainWindow):
         self._sb_monitoring_pill = StatusIndicator("Monitoring Off", _COMP_MUTED)
         sb_footer.addWidget(self._sb_monitoring_pill)
         ver_label = QLabel("v1.0.0 · Local-first")
-        ver_label.setStyleSheet(f"color: {_COMP_MUTED}; font-size: 10px; padding-left: 4px; background: transparent;")
+        ver_label.setStyleSheet(
+            f"color: {_COMP_MUTED}; font-size: 10px; "
+            f"padding-left: 4px; background: transparent;"
+        )
         sb_footer.addWidget(ver_label)
         sb_layout.addLayout(sb_footer)
 
@@ -1240,11 +1318,18 @@ class DashboardWindow(QMainWindow):
         metrics_row = QHBoxLayout()
         metrics_row.setSpacing(12)
 
-        self._ov_productive = MetricCard("Productive Time", "No data yet", "Focused work", _COMP_GREEN)
-        self._ov_neutral = MetricCard("Neutral Time", "No data yet", "Communication & admin", _COMP_CYAN)
-        self._ov_idle = MetricCard("Idle Time", "No data yet", "Away from keyboard", _COMP_AMBER)
+        self._ov_productive = MetricCard(
+            "Productive Time", "No data yet", "Focused work", _COMP_GREEN
+        )
+        self._ov_neutral = MetricCard(
+            "Neutral Time", "No data yet", "Communication & admin", _COMP_CYAN
+        )
+        self._ov_idle = MetricCard(
+            "Idle Time", "No data yet", "Away from keyboard", _COMP_AMBER
+        )
         self._ov_active = MetricCard(
-            "Total Monitored", "No data yet", "Active computer usage", _COMP_BLUE, show_sparkline=True
+            "Total Monitored", "No data yet", "Active computer usage",
+            _COMP_BLUE, show_sparkline=True
         )
         self._ov_active_spark = self._ov_active._sparkline
 
@@ -1267,7 +1352,8 @@ class DashboardWindow(QMainWindow):
         sc_layout = status_card.body_layout()
         sc_title = QLabel("Current Activity & Companion")
         sc_title.setStyleSheet(
-            f"color: {_COMP_TEXT}; font-size: 13px; font-weight: 600; background: transparent; border: none;"
+            f"color: {_COMP_TEXT}; font-size: 13px; font-weight: 600; "
+            f"background: transparent; border: none;"
         )
         sc_layout.addWidget(sc_title)
 
@@ -1292,7 +1378,8 @@ class DashboardWindow(QMainWindow):
         self._ov_current_activity = QLabel("Last observation: None recorded")
         self._ov_current_activity.setWordWrap(True)
         self._ov_current_activity.setStyleSheet(
-            f"color: {_COMP_MUTED}; font-size: 12px; background: transparent; border: none;"
+            f"color: {_COMP_MUTED}; font-size: 12px; "
+            f"background: transparent; border: none;"
         )
         sc_layout.addWidget(self._ov_current_activity)
         right_col.addWidget(status_card)
@@ -1377,9 +1464,16 @@ class DashboardWindow(QMainWindow):
 
         prod_grid = QGridLayout()
         prod_grid.setSpacing(_SPACING_SM)
-        self._act_productive = StatCard("Productive", "0h 00m", "Focused work", "subtle", _ACCENT_GREEN, entrance_delay=0)
-        self._act_unproductive = StatCard("Unproductive", "0h 00m", "Entertainment/browsing", "subtle", _ACCENT_ROSE, entrance_delay=60)
-        self._act_neutral = StatCard("Neutral", "0h 00m", "Communication/admin", "subtle", _ACCENT_CYAN, entrance_delay=120)
+        self._act_productive = StatCard(
+            "Productive", "0h 00m", "Focused work", "subtle", _ACCENT_GREEN, entrance_delay=0
+        )
+        self._act_unproductive = StatCard(
+            "Unproductive", "0h 00m", "Entertainment/browsing",
+            "subtle", _ACCENT_ROSE, entrance_delay=60
+        )
+        self._act_neutral = StatCard(
+            "Neutral", "0h 00m", "Communication/admin", "subtle", _ACCENT_CYAN, entrance_delay=120
+        )
         prod_grid.addWidget(self._act_productive, 0, 0)
         prod_grid.addWidget(self._act_unproductive, 0, 1)
         prod_grid.addWidget(self._act_neutral, 0, 2)
@@ -1507,6 +1601,10 @@ class DashboardWindow(QMainWindow):
         self._ai_status.setWordWrap(True)
         self._ai_status.setProperty("class", "secondary")
         status_layout.addWidget(self._ai_status)
+        self._ai_inference_status = QLabel("")
+        self._ai_inference_status.setWordWrap(True)
+        self._ai_inference_status.setProperty("class", "muted")
+        status_layout.addWidget(self._ai_inference_status)
         layout.addWidget(self._ai_status_card)
 
         # Accordion sections for recommendations
@@ -1621,7 +1719,8 @@ class DashboardWindow(QMainWindow):
         ret_layout.addWidget(self._ret_save, 0, Qt.AlignmentFlag.AlignLeft)
 
         self._ret_status = QLabel(
-            "Changes apply after restart. Summaries are created before detailed observations are removed."
+            "Changes apply after restart. Summaries are created before "
+            "detailed observations are removed."
         )
         self._ret_status.setWordWrap(True)
         self._ret_status.setProperty("class", "muted")
@@ -1673,7 +1772,8 @@ class DashboardWindow(QMainWindow):
 
         # Note
         note = QLabel(
-            "The 3D pet renders in its own always-on-top window so it stays independent of this dashboard."
+            "The 3D pet renders in its own always-on-top window so it stays "
+            "independent of this dashboard."
         )
         note.setWordWrap(True)
         note.setProperty("class", "muted")
@@ -1824,7 +1924,8 @@ class DashboardWindow(QMainWindow):
         ai_layout.addWidget(_divider())
 
         ai_desc = QLabel(
-            "Use local Ollama for activity summaries and insights. Your data never leaves this computer."
+            "Use local Ollama for activity summaries and insights. "
+            "Your data never leaves this computer."
         )
         ai_desc.setWordWrap(True)
         ai_desc.setProperty("class", "muted")
@@ -1897,6 +1998,33 @@ class DashboardWindow(QMainWindow):
         danger_layout.addWidget(self._priv_status)
         layout.addWidget(danger_card)
 
+        # Collapsed diagnostics accordion (kept separate from productivity metrics)
+        self._diag_accordion = GlassAccordion("System & Monitoring Diagnostics", _ACCENT_CYAN)
+        self._diag_monitoring = QLabel("Monitoring: Inactive")
+        self._diag_monitoring.setProperty("class", "muted")
+        self._diag_ocr_worker = QLabel("OCR worker: stopped")
+        self._diag_ocr_worker.setProperty("class", "muted")
+        self._diag_latencies = QLabel("Latencies: capture 0 ms · OCR 0 ms · DB 0 ms")
+        self._diag_latencies.setProperty("class", "muted")
+        self._diag_queue = QLabel("OCR queue: depth 0 · dropped 0")
+        self._diag_queue.setProperty("class", "muted")
+        self._diag_ocr_errors = QLabel("OCR errors: timeouts 0 · crashes 0 · restarts 0")
+        self._diag_ocr_errors.setProperty("class", "muted")
+        self._diag_ai_provider = QLabel("AI provider: not checked")
+        self._diag_ai_provider.setWordWrap(True)
+        self._diag_ai_provider.setProperty("class", "muted")
+        for lbl in (
+            self._diag_monitoring,
+            self._diag_ocr_worker,
+            self._diag_latencies,
+            self._diag_queue,
+            self._diag_ocr_errors,
+            self._diag_ai_provider,
+        ):
+            self._diag_accordion.content_layout.addWidget(lbl)
+        self._diag_accordion.content_layout.addStretch(1)
+        layout.addWidget(self._diag_accordion)
+
         layout.addStretch(1)
         page.animate_entrance = lambda: None
         return page
@@ -1904,41 +2032,70 @@ class DashboardWindow(QMainWindow):
     # ─── Refresh Methods ───
 
     def refresh(self) -> None:
-        """Start background refresh. UI updates via callbacks."""
+        """Start throttled background refresh. UI updates via Qt signals."""
         today = self._today_provider()
-        # Guard against overlapping refreshes
-        if self._worker_manager.is_refreshing:
-            return
-        # Snapshot comes async via callback
         self._worker_manager.refresh_snapshot(today)
 
     def _on_snapshot_ready(self, snapshot: DashboardSnapshot, today: date) -> None:
-        """Callback when background snapshot is ready."""
+        """Callback when background snapshot, timeline, and analytics are ready."""
         self._snapshot = snapshot
+        analytics = self._worker_manager.latest_analytics
+        self._latest_analytics = analytics
         self._refresh_overview(today)
-        self._refresh_activity(today)
-        self._refresh_ai()
+        self._refresh_activity(
+            today,
+            timeline=self._worker_manager.latest_timeline,
+            analytics=analytics,
+        )
+        self._refresh_ai(analytics=analytics)
         self._refresh_memory()
         self._refresh_pet()
         self._refresh_privacy()
 
     def _on_analytics_ready(self, analytics, summary_date: date) -> None:
-        """Callback when analytics computation completes."""
-        # Currently used for detailed views if needed
-        pass
+        """Callback when background analytics computation completes."""
+        today = self._snapshot.today if self._snapshot else None
+        if analytics is None or (today is not None and today.summary_date != summary_date):
+            return
+        self._apply_analytics_details(analytics)
 
-    def _on_timeline_ready(self, timeline: list[tuple[str, str, float, bool]], summary_date: date) -> None:
+    def _apply_analytics_details(self, analytics) -> None:
+        if analytics.work_sessions:
+            sessions_text = "Work Sessions: " + "; ".join(
+                f"{ws.category} ({format_duration(ws.duration_seconds)})"
+                for ws in analytics.work_sessions[:3]
+            )
+        else:
+            sessions_text = "Work Sessions: None yet"
+        self._act_sessions_label.setText(sessions_text)
+        self._act_switches_label.setText(
+            f"Context Switches: {len(analytics.context_switches)}"
+        )
+        self._act_distraction_label.setText(
+            f"Distraction Score: {analytics.distraction_score:.2f}"
+        )
+
+    def _on_timeline_ready(
+        self, timeline: list[tuple[str, str, float, bool]], summary_date: date
+    ) -> None:
         """Callback when timeline data is ready."""
         # Update timeline table if this is the current day
-        if self._snapshot and self._snapshot.today and self._snapshot.today.summary_date == summary_date:
-            self._act_timeline.setRowCount(len(timeline))
-            for row, (clock, category, seconds, is_idle) in enumerate(timeline):
-                self._act_timeline.setItem(row, 0, QTableWidgetItem(clock))
-                self._act_timeline.setItem(row, 1, QTableWidgetItem(category))
-                self._act_timeline.setItem(row, 2, QTableWidgetItem(format_duration(seconds)))
-                state_item = QTableWidgetItem("idle" if is_idle else "active")
-                state_item.setForeground(QColor(_ACCENT_AMBER if is_idle else _ACCENT_GREEN))
-                self._act_timeline.setItem(row, 3, state_item)
+        today = self._snapshot.today if self._snapshot else None
+        if today and today.summary_date == summary_date:
+            self._apply_timeline_rows(timeline)
+
+    def _apply_timeline_rows(
+        self,
+        timeline: list[tuple[str, str, float, bool]],
+    ) -> None:
+        self._act_timeline.setRowCount(len(timeline))
+        for row, (clock, category, seconds, is_idle) in enumerate(timeline):
+            self._act_timeline.setItem(row, 0, QTableWidgetItem(clock))
+            self._act_timeline.setItem(row, 1, QTableWidgetItem(category))
+            self._act_timeline.setItem(row, 2, QTableWidgetItem(format_duration(seconds)))
+            state_item = QTableWidgetItem("idle" if is_idle else "active")
+            state_item.setForeground(QColor(_ACCENT_AMBER if is_idle else _ACCENT_GREEN))
+            self._act_timeline.setItem(row, 3, state_item)
 
     def _on_worker_error(self, error: str) -> None:
         """Handle worker errors."""
@@ -1971,7 +2128,8 @@ class DashboardWindow(QMainWindow):
             self._ov_active_spark.set_data([])
             self._ov_timeline.update_data({}, 0)
             self._ov_current_activity.setText(
-                f"Monitoring is {'active' if monitoring_on else 'paused'}. No observations recorded today."
+                f"Monitoring is {'active' if monitoring_on else 'paused'}. "
+                f"No observations recorded today."
             )
         else:
             day = snapshot.today
@@ -1991,16 +2149,23 @@ class DashboardWindow(QMainWindow):
             self._ov_active_spark.set_data(list(reversed(spark_data)))
             self._ov_timeline.update_data(day.category_seconds, len(day.work_sessions))
 
-            top_cat = max(day.category_seconds.items(), key=lambda kv: kv[1])[0] if day.category_seconds else "None"
+            top_cat = (
+                max(day.category_seconds.items(), key=lambda kv: kv[1])[0]
+                if day.category_seconds
+                else "None"
+            )
             self._ov_current_activity.setText(
-                f"Top recorded category: {top_cat} · {snapshot.detail_observation_count} detail observations"
+                f"Top recorded category: {top_cat} · "
+                f"{snapshot.detail_observation_count} detail observations"
             )
 
         # Ollama ConnectionStatus
         status = self._intelligence.runtime_status if self._intelligence else None
         model_name = self._intelligence_store.load().model_name if self._intelligence_store else ""
         if status is None:
-            self._ov_ai.update_status(available=False, model_name=model_name, error="Local AI not initialized.")
+            self._ov_ai.update_status(
+                available=False, model_name=model_name, error="Local AI not initialized."
+            )
         else:
             self._ov_ai.update_status(
                 available=status.available,
@@ -2034,15 +2199,23 @@ class DashboardWindow(QMainWindow):
             return "Not connected"
         if not status.available:
             return "Ollama unavailable"
-        return f"Ollama {status.version or 'running'}"
+        return "Ollama " + (status.version or "running")
 
-    def _refresh_activity(self, today: date) -> None:
+    def _refresh_activity(
+        self,
+        today: date,
+        *,
+        timeline: list[tuple[str, str, float, bool]] | None = None,
+        analytics=None,
+    ) -> None:
         snapshot = self._snapshot
         assert snapshot is not None
         day = snapshot.today
 
         if day is None:
-            self._act_summary.setText("No summary for today yet. Summaries are created at daily maintenance.")
+            self._act_summary.setText(
+                "No summary for today yet. Summaries are created at daily maintenance."
+            )
             self._act_total_active.setText("0h 00m")
             self._act_total_idle.setText("0h 00m")
             self._act_productive.set_value("0h 00m")
@@ -2070,43 +2243,25 @@ class DashboardWindow(QMainWindow):
         categories = day.category_seconds if day else {}
         self._act_category_chart.set_data(categories)
 
-        self._act_daily_chart.set_data(
-            [
-                (item.summary_date.strftime("%m-%d"), item.active_seconds)
-                for item in reversed(snapshot.recent_days)
-            ]
-        )
+        daily_points = [
+            (item.summary_date.strftime("%m-%d"), item.active_seconds)
+            for item in reversed(snapshot.recent_days)
+        ]
+        recent_dates = {item.summary_date for item in snapshot.recent_days}
+        if day.summary_date not in recent_dates:
+            daily_points.append((day.summary_date.strftime("%m-%d"), day.active_seconds))
+        self._act_daily_chart.set_data(daily_points)
 
-        timeline = self._data.timeline(today)
-        self._act_timeline.setRowCount(len(timeline))
-        for row, (clock, category, seconds, is_idle) in enumerate(timeline):
-            self._act_timeline.setItem(row, 0, QTableWidgetItem(clock))
-            self._act_timeline.setItem(row, 1, QTableWidgetItem(category))
-            self._act_timeline.setItem(row, 2, QTableWidgetItem(format_duration(seconds)))
-            state_item = QTableWidgetItem("idle" if is_idle else "active")
-            state_item.setForeground(QColor(_ACCENT_AMBER if is_idle else _ACCENT_GREEN))
-            self._act_timeline.setItem(row, 3, state_item)
-
-        # Get analytics for additional details
-        analytics = self._data.get_analytics_for_date(today)
+        # Render pre-fetched timeline/analytics without blocking the GUI thread.
+        self._apply_timeline_rows(timeline if timeline is not None else [])
         if analytics is not None:
-            # Work sessions
-            if analytics.work_sessions:
-                sessions_text = "Work Sessions: " + "; ".join(
-                    f"{ws.category} ({format_duration(ws.duration_seconds)})"
-                    for ws in analytics.work_sessions[:3]
-                )
-            else:
-                sessions_text = "Work Sessions: None yet"
-            self._act_sessions_label.setText(sessions_text)
+            self._apply_analytics_details(analytics)
+        else:
+            self._act_sessions_label.setText("Work Sessions: None yet")
+            self._act_switches_label.setText("Context Switches: 0")
+            self._act_distraction_label.setText("Distraction Score: 0.00")
 
-            # Context switches
-            self._act_switches_label.setText(f"Context Switches: {len(analytics.context_switches)}")
-
-            # Distraction score
-            self._act_distraction_label.setText(f"Distraction Score: {analytics.distraction_score:.2f}")
-
-    def _refresh_ai(self) -> None:
+    def _refresh_ai(self, *, analytics=None) -> None:
         snapshot = self._snapshot
         assert snapshot is not None
         status = self._intelligence.runtime_status if self._intelligence else None
@@ -2125,14 +2280,32 @@ class DashboardWindow(QMainWindow):
             self._ai_status_badge.setText("● Connected")
             self._ai_status_badge.setStyleSheet(f"color: {_ACCENT_GREEN};")
 
+        inf_status = self._inference_status
+        if inf_status is None and self._intelligence is not None:
+            inf_status = getattr(self._intelligence, "inference_status", None)
+        if inf_status is not None and hasattr(inf_status, "reason"):
+            self._ai_inference_status.setText(
+                f"Classification AI ({inf_status.state}): {inf_status.reason}"
+            )
+        else:
+            self._ai_inference_status.setText("")
+
         # Sync _ai_list for test compatibility
         self._ai_list.clear()
         day = snapshot.today
         if day is None:
-            self._ai_list.addItem("No summary yet. Recommendations appear after a daily summary runs.")
+            self._ai_list.addItem(
+                "No summary yet. Recommendations appear after a daily summary runs."
+            )
+        elif getattr(day, "source", "summary") == "live":
+            self._ai_list.addItem(
+                "Live activity tracked today. Daily AI recommendations run after the day completes."
+            )
         else:
-            self._ai_list.addItem(f"Summary status: {day.ai_status}"
-                                  + (f" · model {day.model_name}" if day.model_name else ""))
+            self._ai_list.addItem(
+                "Summary status: " + day.ai_status
+                + (" · model " + day.model_name if day.model_name else "")
+            )
             labels = {
                 "achievements": "Achievements",
                 "potential_distractions": "Potential distractions",
@@ -2148,10 +2321,10 @@ class DashboardWindow(QMainWindow):
                 for text in items:
                     self._ai_list.addItem(f"   {text}")
 
-        # Update accordions with analytics data
-        today = self._today_provider()
+        # Update accordions with pre-fetched analytics data (no GUI-thread DB reads)
         day = snapshot.today
-        analytics = self._data.get_analytics_for_date(today) if day else None
+        if analytics is None:
+            analytics = self._latest_analytics
 
         if day is None:
             for accordion in self._ai_accordions.values():
@@ -2183,14 +2356,14 @@ class DashboardWindow(QMainWindow):
             for text in items:
                 item_label = QLabel(text)
                 item_label.setWordWrap(True)
-                item_label.setStyleSheet(f"""
-                    color: {_TEXT_PRIMARY};
-                    font-size: 13px;
-                    padding: 8px 12px;
-                    background: rgba(255,255,255,0.03);
-                    border-radius: 8px;
-                    border-left: 3px solid {accordion._accent_color};
-                """)
+                item_label.setStyleSheet(
+                    f"color: {_TEXT_PRIMARY}; "
+                    f"font-size: 13px; "
+                    f"padding: 8px 12px; "
+                    f"background: rgba(255,255,255,0.03); "
+                    f"border-radius: 8px; "
+                    f"border-left: 3px solid {accordion._accent_color};"
+                )
                 accordion.content_layout.addWidget(item_label)
 
             # Add analytics-based insights
@@ -2207,7 +2380,10 @@ class DashboardWindow(QMainWindow):
 
         if analytics.work_sessions:
             total_focus = sum(ws.duration_seconds for ws in analytics.work_sessions)
-            insights.append(f"Total focused time: {format_duration(total_focus)} across {len(analytics.work_sessions)} sessions")
+            insights.append(
+                f"Total focused time: {format_duration(total_focus)} "
+                f"across {len(analytics.work_sessions)} sessions"
+            )
 
         if analytics.peak_productive_hour is not None:
             insights.append(f"Peak productivity around {analytics.peak_productive_hour}:00")
@@ -2215,7 +2391,9 @@ class DashboardWindow(QMainWindow):
         if analytics.category_durations:
             top_cat = max(analytics.category_durations.items(), key=lambda x: x[1])
             pct = top_cat[1] / max(1, analytics.total_active_seconds) * 100
-            insights.append(f"Primary activity: {top_cat[0]} ({pct:.0f}% of active time)")
+            insights.append(
+                f"Primary activity: {top_cat[0]} ({pct:.0f}% of active time)"
+            )
 
         if analytics.productivity_trend > 0.1:
             insights.append("Productivity trending up vs recent days")
@@ -2225,14 +2403,14 @@ class DashboardWindow(QMainWindow):
         for insight in insights:
             item_label = QLabel(insight)
             item_label.setWordWrap(True)
-            item_label.setStyleSheet(f"""
-                color: {_TEXT_SECONDARY};
-                font-size: 12px;
-                padding: 6px 10px;
-                background: rgba(255,255,255,0.02);
-                border-radius: 6px;
-                border-left: 2px solid {_ACCENT_BLUE};
-            """)
+            item_label.setStyleSheet(
+                f"color: {_TEXT_SECONDARY}; "
+                f"font-size: 12px; "
+                f"padding: 6px 10px; "
+                f"background: rgba(255,255,255,0.02); "
+                f"border-radius: 6px; "
+                f"border-left: 2px solid {_ACCENT_BLUE};"
+            )
             accordion.content_layout.addWidget(item_label)
 
     def _add_distraction_insights(self, accordion, analytics) -> None:
@@ -2240,10 +2418,14 @@ class DashboardWindow(QMainWindow):
         insights = []
 
         if analytics.unproductive_seconds > 1800:
-            insights.append(f"Entertainment/browsing: {format_duration(analytics.unproductive_seconds)}")
+            insights.append(
+                f"Entertainment/browsing: {format_duration(analytics.unproductive_seconds)}"
+            )
 
         if analytics.context_switch_count > 15:
-            insights.append(f"High context switching: {analytics.context_switch_count} app transitions")
+            insights.append(
+                f"High context switching: {analytics.context_switch_count} app transitions"
+            )
 
         if analytics.idle_periods:
             long_idle = [ip for ip in analytics.idle_periods if ip.duration_seconds > 600]
@@ -2256,14 +2438,14 @@ class DashboardWindow(QMainWindow):
         for insight in insights:
             item_label = QLabel(insight)
             item_label.setWordWrap(True)
-            item_label.setStyleSheet(f"""
-                color: {_TEXT_SECONDARY};
-                font-size: 12px;
-                padding: 6px 10px;
-                background: rgba(255,255,255,0.02);
-                border-radius: 6px;
-                border-left: 2px solid {_ACCENT_AMBER};
-            """)
+            item_label.setStyleSheet(
+                f"color: {_TEXT_SECONDARY}; "
+                f"font-size: 12px; "
+                f"padding: 6px 10px; "
+                f"background: rgba(255,255,255,0.02); "
+                f"border-radius: 6px; "
+                f"border-left: 2px solid {_ACCENT_AMBER};"
+            )
             accordion.content_layout.addWidget(item_label)
 
     def _refresh_memory(self) -> None:
@@ -2320,7 +2502,9 @@ class DashboardWindow(QMainWindow):
         self._priv_monitoring.blockSignals(True)
         self._priv_monitoring.setChecked(self._monitoring_on())
         self._priv_monitoring.blockSignals(False)
-        self._priv_monitoring_status.setText("Monitoring active" if self._monitoring_on() else "Monitoring inactive")
+        self._priv_monitoring_status.setText(
+            "Monitoring active" if self._monitoring_on() else "Monitoring inactive"
+        )
         self._priv_monitoring_status.setStyleSheet(
             f"color: {_ACCENT_GREEN if self._monitoring_on() else _TEXT_MUTED};"
         )
@@ -2341,6 +2525,58 @@ class DashboardWindow(QMainWindow):
             "Excluded applications: " + excluded + "\n"
             "Sensitive title terms: " + terms
         )
+        self._refresh_diagnostics()
+
+    def _refresh_diagnostics(self) -> None:
+        health = self._monitoring_health
+        if health is None:
+            active = self._monitoring_on()
+            self._diag_monitoring.setText(
+                f"Monitoring: {'active' if active else 'inactive'}"
+            )
+            self._diag_ocr_worker.setText("OCR worker: stopped")
+            self._diag_latencies.setText("Latencies: capture 0 ms · OCR 0 ms · DB 0 ms")
+            self._diag_queue.setText("OCR queue: depth 0 · dropped 0")
+            self._diag_ocr_errors.setText("OCR errors: timeouts 0 · crashes 0 · restarts 0")
+        else:
+            self._diag_monitoring.setText(
+                f"Monitoring: {'active' if health.enabled else 'inactive'} ({health.state})"
+                f" · observations {health.observation_count}"
+            )
+            pid_text = f" (PID {health.ocr_worker_pid})" if health.ocr_worker_pid else ""
+            self._diag_ocr_worker.setText(
+                f"OCR worker: {health.ocr_worker_state}{pid_text}"
+            )
+            self._diag_latencies.setText(
+                f"Latencies: capture {health.last_capture_ms:.1f} ms · "
+                f"OCR {health.last_ocr_ms:.1f} ms · "
+                f"DB {health.last_db_write_ms:.1f} ms"
+            )
+            self._diag_queue.setText(
+                f"OCR queue: depth {health.ocr_queue_depth} · dropped {health.ocr_dropped_frames}"
+            )
+            self._diag_ocr_errors.setText(
+                f"OCR errors: timeouts {health.ocr_timeout_count} · "
+                f"crashes {health.ocr_crash_count} · restarts {health.ocr_restart_count}"
+                f" · last {health.last_error_category}"
+            )
+
+        status = self._intelligence.runtime_status if self._intelligence else None
+        inf = self._inference_status
+        if inf is None and self._intelligence is not None:
+            inf = getattr(self._intelligence, "inference_status", None)
+        if status is None:
+            provider_text = "not connected"
+        elif status.available:
+            provider_text = f"Ollama {status.version or 'running'}"
+        else:
+            provider_text = f"unavailable ({status.error or 'unknown'})"
+        if inf is not None and hasattr(inf, "state"):
+            self._diag_ai_provider.setText(
+                f"AI provider: {provider_text} · inference {inf.state}: {inf.reason}"
+            )
+        else:
+            self._diag_ai_provider.setText(f"AI provider: {provider_text}")
 
     # ─── Helpers ───
 
@@ -2362,8 +2598,41 @@ class DashboardWindow(QMainWindow):
     def _on_runtime_status(self, _status: object) -> None:
         self._refresh_ai()
         self._refresh_overview(self._today_provider())
+        self._refresh_diagnostics()
 
-    def _on_monitoring_changed(self, _enabled: bool) -> None:
+    def _on_inference_status_changed(self, status: object) -> None:
+        self._inference_status = status
+        if self._snapshot is not None:
+            self._refresh_ai(analytics=self._latest_analytics)
+        self._refresh_diagnostics()
+
+    def _on_monitoring_status_changed(self, health: object) -> None:
+        self._monitoring_health = health
+        self._refresh_diagnostics()
+
+    def _on_activity_updated(self, *_args: object) -> None:
+        # Coalesced, throttled background refresh; zero DB reads on the GUI thread.
+        self.refresh()
+
+    def _on_monitoring_changed(self, enabled: bool) -> None:
+        # Update lightweight in-memory status indicators immediately (no DB access).
+        today = self._today_provider()
+        self._ov_header.update_state(today, enabled)
+        self._sb_monitoring_pill.set_status(
+            "Monitoring Active" if enabled else "Monitoring Off",
+            _COMP_GREEN if enabled else _COMP_MUTED,
+        )
+        self._ov_monitoring.set_value("On" if enabled else "Off")
+        self._ov_pulse.setVisible(enabled)
+        self._priv_monitoring.blockSignals(True)
+        self._priv_monitoring.setChecked(enabled)
+        self._priv_monitoring.blockSignals(False)
+        self._priv_monitoring_status.setText(
+            "Monitoring active" if enabled else "Monitoring inactive"
+        )
+        self._priv_monitoring_status.setStyleSheet(
+            f"color: {_ACCENT_GREEN if enabled else _TEXT_MUTED};"
+        )
         self.refresh()
 
     def _check_ollama(self) -> None:
@@ -2385,7 +2654,7 @@ class DashboardWindow(QMainWindow):
             self._pet_status.setText("Pet preferences are not available in this session.")
             return
 
-        current = self._preferences_store.load()
+        self._preferences_store.load()
         personality_value = self._pet_personality.currentData()
         try:
             personality = Personality(getattr(personality_value, "value", personality_value))
@@ -2448,7 +2717,9 @@ class DashboardWindow(QMainWindow):
             self._priv_monitoring.blockSignals(False)
             return
 
-        self._priv_monitoring_status.setText("Monitoring enabled" if checked else "Monitoring disabled")
+        self._priv_monitoring_status.setText(
+            "Monitoring enabled" if checked else "Monitoring disabled"
+        )
         self._priv_monitoring_status.setStyleSheet(
             f"color: {_ACCENT_GREEN if checked else _TEXT_MUTED};"
         )

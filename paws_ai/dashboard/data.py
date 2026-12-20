@@ -10,8 +10,13 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
-from paws_ai.analytics.engine import AnalyticsEngine
+from paws_ai.analytics.engine import (
+    AnalyticsEngine,
+    DailyAnalytics,
+    analytics_from_summary_payload,
+)
 from paws_ai.monitoring.database import ActivityStore
+from paws_ai.taxonomy import normalize_stored_category
 
 
 @dataclass(frozen=True)
@@ -32,6 +37,7 @@ class DaySnapshot:
     idle_periods: list[dict] = field(default_factory=list)
     productivity_trend: float = 0.0
     distraction_score: float = 0.0
+    source: str = "summary"
 
 
 @dataclass(frozen=True)
@@ -54,12 +60,6 @@ _RECOMMENDATION_KEYS = (
 def _snapshot_from_payload(
     day: date, payload: dict[str, object], analytics_engine: AnalyticsEngine | None = None
 ) -> DaySnapshot:
-    categories_raw = payload.get("category_durations_seconds", {})
-    categories = (
-        {str(k): float(v) for k, v in categories_raw.items()}
-        if isinstance(categories_raw, dict)
-        else {}
-    )
     recommendations = {
         key: [str(item) for item in payload.get(key, [])]
         if isinstance(payload.get(key), list)
@@ -67,31 +67,75 @@ def _snapshot_from_payload(
         for key in _RECOMMENDATION_KEYS
     }
     model = payload.get("ai_summary_model")
-
-    # Try to get analytics from payload first, then compute if not present
-    productive_seconds = float(payload.get("productive_seconds", 0.0))
-    unproductive_seconds = float(payload.get("unproductive_seconds", 0.0))
-    neutral_seconds = float(payload.get("neutral_seconds", 0.0))
-
-    # If analytics not in payload and we have an engine, compute them
-    if analytics_engine is not None and (productive_seconds == 0.0 and unproductive_seconds == 0.0 and neutral_seconds == 0.0):
-        analytics = analytics_engine.get_analytics_for_date(day)
-        if analytics is not None:
-            productive_seconds = analytics.productive_seconds
-            unproductive_seconds = analytics.unproductive_seconds
-            neutral_seconds = analytics.neutral_seconds
+    derived = analytics_from_summary_payload(day, payload)
 
     return DaySnapshot(
         summary_date=day,
         active_seconds=float(payload.get("total_active_computer_usage_seconds", 0.0)),
         idle_seconds=float(payload.get("total_idle_seconds", 0.0)),
-        category_seconds=categories,
+        category_seconds=dict(derived.category_durations),
         ai_status=str(payload.get("ai_summary_status", "not_recorded")),
         recommendations=recommendations,
         model_name=str(model) if isinstance(model, str) else None,
-        productive_seconds=productive_seconds,
-        unproductive_seconds=unproductive_seconds,
-        neutral_seconds=neutral_seconds,
+        productive_seconds=derived.productive_seconds,
+        unproductive_seconds=derived.unproductive_seconds,
+        neutral_seconds=derived.neutral_seconds,
+        work_sessions=[
+            {
+                "category": ws.category,
+                "duration_seconds": ws.duration_seconds,
+                "observation_count": ws.observation_count,
+            }
+            for ws in derived.work_sessions
+        ],
+        context_switch_count=derived.total_context_switches,
+        idle_periods=[
+            {
+                "started_at": ip.started_at.isoformat(),
+                "ended_at": ip.ended_at.isoformat(),
+                "duration_seconds": ip.duration_seconds,
+            }
+            for ip in derived.idle_periods
+        ],
+        productivity_trend=derived.productivity_trend,
+        distraction_score=derived.distraction_score,
+        source="summary",
+    )
+
+
+def _snapshot_from_analytics(analytics: DailyAnalytics) -> DaySnapshot:
+    """Build a live DaySnapshot directly from today's observations (no summary yet)."""
+    return DaySnapshot(
+        summary_date=analytics.summary_date,
+        active_seconds=analytics.total_active_seconds,
+        idle_seconds=analytics.total_idle_seconds,
+        category_seconds=dict(analytics.category_durations),
+        ai_status="live_today",
+        recommendations={key: [] for key in _RECOMMENDATION_KEYS},
+        model_name=None,
+        productive_seconds=analytics.productive_seconds,
+        unproductive_seconds=analytics.unproductive_seconds,
+        neutral_seconds=analytics.neutral_seconds,
+        work_sessions=[
+            {
+                "category": ws.category,
+                "duration_seconds": ws.duration_seconds,
+                "observation_count": ws.observation_count,
+            }
+            for ws in analytics.work_sessions
+        ],
+        context_switch_count=analytics.total_context_switches,
+        idle_periods=[
+            {
+                "started_at": ip.started_at.isoformat(),
+                "ended_at": ip.ended_at.isoformat(),
+                "duration_seconds": ip.duration_seconds,
+            }
+            for ip in analytics.idle_periods
+        ],
+        productivity_trend=analytics.productivity_trend,
+        distraction_score=analytics.distraction_score,
+        source="live",
     )
 
 
@@ -115,7 +159,7 @@ class DashboardData:
         return [
             (
                 observation.observed_at.astimezone().strftime("%H:%M"),
-                observation.activity_category,
+                normalize_stored_category(observation.activity_category),
                 observation.duration_seconds,
                 observation.is_idle,
             )
@@ -133,9 +177,19 @@ class DashboardData:
     def snapshot(self, today: date, history_days: int = 14) -> DashboardSnapshot:
         self._store.initialize()
         today_payload = self._store.get_summary(today)
-        today_snapshot = (
-            _snapshot_from_payload(today, today_payload, self._analytics_engine) if today_payload else None
-        )
+        if today_payload is not None:
+            today_snapshot: DaySnapshot | None = _snapshot_from_payload(
+                today,
+                today_payload,
+                self._analytics_engine,
+            )
+        else:
+            live_analytics = self._analytics_engine.get_today_analytics(today)
+            today_snapshot = (
+                _snapshot_from_analytics(live_analytics)
+                if live_analytics is not None
+                else None
+            )
         recent: list[DaySnapshot] = []
         for summary_date in self._store.list_summary_dates(history_days):
             payload = self._store.get_summary(summary_date)

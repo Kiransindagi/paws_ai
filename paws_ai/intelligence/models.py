@@ -6,19 +6,7 @@ from datetime import datetime
 from enum import Enum
 
 from paws_ai.monitoring.models import ActivityObservation
-
-
-class ActivityCategory(str, Enum):
-    CODING = "coding"
-    LEARNING = "learning"
-    DATA_SCIENCE = "data_science"
-    RESEARCH = "research"
-    JOB_SEARCH = "job_search"
-    COMMUNICATION = "communication"
-    ENTERTAINMENT = "entertainment"
-    ADMINISTRATION = "administration"
-    OTHER = "other"
-    UNKNOWN = "unknown"
+from paws_ai.taxonomy import ActivityCategory
 
 
 class ClassificationSource(str, Enum):
@@ -77,3 +65,20 @@ class FocusPeriod:
     ended_at: datetime
     duration_seconds: float
     observation_count: int
+
+
+@dataclass(frozen=True)
+class InferenceStatus:
+    """Observable status of local AI inference (no prompt or OCR content)."""
+
+    state: str
+    reason: str
+    model_name: str
+    provider_available: bool
+    last_skip_reason: str = ""
+    last_error: str = ""
+    available_memory_bytes: int | None = None
+    required_memory_bytes: int | None = None
+    skipped_count: int = 0
+    failure_count: int = 0
+    success_count: int = 0

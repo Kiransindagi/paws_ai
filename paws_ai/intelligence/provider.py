@@ -6,8 +6,8 @@ import logging
 import math
 import threading
 import time
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Callable, Mapping
 
 logger = logging.getLogger(__name__)
 

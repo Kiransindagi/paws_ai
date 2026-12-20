@@ -1,7 +1,7 @@
 import os
 import tempfile
 import unittest
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -67,7 +67,7 @@ class DashboardPhase1Tests(unittest.TestCase):
         return window
 
     def _seed_summary(self, ai_status: str = "generated") -> None:
-        base = build_daily_summary(TODAY, [], datetime(2026, 12, 16, 23, 0, tzinfo=timezone.utc))
+        base = build_daily_summary(TODAY, [], datetime(2026, 12, 16, 23, 0, tzinfo=UTC))
         self.store.commit_daily_summary(
             type(base)(
                 summary_date=base.summary_date,

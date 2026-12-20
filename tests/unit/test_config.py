@@ -49,33 +49,29 @@ class SettingsMonitoringTests(unittest.TestCase):
             os.environ,
             {**_TEST_ENVIRONMENT, "PAWS_MONITORING_ENABLED": "sometimes"},
             clear=True,
-        ):
-            with self.assertRaises(ValueError):
-                Settings.from_environment()
+        ), self.assertRaises(ValueError):
+            Settings.from_environment()
 
         with patch.dict(
             os.environ,
             {**_TEST_ENVIRONMENT, "PAWS_CAPTURE_INTERVAL_SECONDS": "nan"},
             clear=True,
-        ):
-            with self.assertRaises(ValueError):
-                Settings.from_environment()
+        ), self.assertRaises(ValueError):
+            Settings.from_environment()
 
         with patch.dict(
             os.environ,
             {**_TEST_ENVIRONMENT, "PAWS_DETAIL_RETENTION_HOURS": "0"},
             clear=True,
-        ):
-            with self.assertRaises(ValueError):
-                Settings.from_environment()
+        ), self.assertRaises(ValueError):
+            Settings.from_environment()
 
         with patch.dict(
             os.environ,
             {**_TEST_ENVIRONMENT, "PAWS_MOVEMENT_SPEED": "nan"},
             clear=True,
-        ):
-            with self.assertRaises(ValueError):
-                Settings.from_environment()
+        ), self.assertRaises(ValueError):
+            Settings.from_environment()
 
 
 if __name__ == "__main__":

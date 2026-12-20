@@ -1,7 +1,7 @@
 import sqlite3
 import tempfile
 import unittest
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from paws_ai.dashboard.data import DashboardData
@@ -36,7 +36,7 @@ class DeleteOneDayTests(unittest.TestCase):
         for day in (DAY_A, DAY_B):
             self.store.add_observation(_observation(day, 9))
             self.store.add_observation(_observation(day, 10))
-            summary = build_daily_summary(day, [], datetime(2026, 12, 16, tzinfo=timezone.utc))
+            summary = build_daily_summary(day, [], datetime(2026, 12, 16, tzinfo=UTC))
             self.store.commit_daily_summary(summary)
 
     def tearDown(self) -> None:

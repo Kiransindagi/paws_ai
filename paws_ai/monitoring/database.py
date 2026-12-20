@@ -2,11 +2,11 @@ import json
 import math
 import sqlite3
 from collections import defaultdict
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import Generator, Sequence
 
 from paws_ai.monitoring.models import ActivityObservation
 
@@ -215,7 +215,7 @@ class ActivityStore:
 
     def pending_summary_dates(self, now: datetime) -> list[date]:
         now_text = self._utc_text(now)
-        with self._connect() as connection:
+        with self._connect(write=False) as connection:
             rows = connection.execute(
                 """
                 SELECT summary_date
@@ -229,7 +229,7 @@ class ActivityStore:
         return [date.fromisoformat(row["summary_date"]) for row in rows]
 
     def has_daily_summary(self, summary_date: date) -> bool:
-        with self._connect() as connection:
+        with self._connect(write=False) as connection:
             row = connection.execute(
                 "SELECT 1 FROM daily_summaries WHERE summary_date = ?",
                 (summary_date.isoformat(),),
@@ -261,7 +261,7 @@ class ActivityStore:
             )
 
     def observations_for_date(self, summary_date: date) -> list[ActivityObservation]:
-        with self._connect() as connection:
+        with self._connect(write=False) as connection:
             rows = connection.execute(
                 """
                 SELECT observed_at_utc, application, process_name, window_title,
@@ -388,7 +388,7 @@ class ActivityStore:
         detail_retention: timedelta = _DETAIL_RETENTION,
     ) -> datetime | None:
         candidates: list[datetime] = []
-        with self._connect() as connection:
+        with self._connect(write=False) as connection:
             # Only observations whose day has a committed summary are ever
             # deleted. Counting unsummarized days here would keep the deadline
             # in the past and make the maintenance loop spin.
@@ -427,7 +427,7 @@ class ActivityStore:
         return min(candidates) if candidates else None
 
     def observation_count(self) -> int:
-        with self._connect() as connection:
+        with self._connect(write=False) as connection:
             return int(
                 connection.execute(
                     "SELECT COUNT(*) FROM activity_observations"
@@ -435,7 +435,7 @@ class ActivityStore:
             )
 
     def get_summary(self, summary_date: date) -> dict[str, object] | None:
-        with self._connect() as connection:
+        with self._connect(write=False) as connection:
             row = connection.execute(
                 """
                 SELECT payload_json FROM daily_summaries WHERE summary_date = ?
@@ -448,7 +448,7 @@ class ActivityStore:
         return payload if isinstance(payload, dict) else None
 
     def list_summary_dates(self, limit: int = 40) -> list[date]:
-        with self._connect() as connection:
+        with self._connect(write=False) as connection:
             rows = connection.execute(
                 """
                 SELECT summary_date FROM daily_summaries
@@ -486,19 +486,24 @@ class ActivityStore:
     def table_columns(self, table_name: str) -> set[str]:
         if table_name not in {"activity_observations", "daily_summaries"}:
             raise ValueError(f"Unknown activity table: {table_name}")
-        with self._connect() as connection:
+        with self._connect(write=False) as connection:
             rows = connection.execute(
                 f"PRAGMA table_info({table_name})"
             ).fetchall()
         return {row["name"] for row in rows}
 
     @contextmanager
-    def _connect(self) -> Generator[sqlite3.Connection, None, None]:
-        connection = sqlite3.connect(self.path, timeout=10.0)
+    def _connect(self, *, write: bool = True) -> Generator[sqlite3.Connection, None, None]:
+        connection = sqlite3.connect(self.path, timeout=5.0)
         try:
             connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA busy_timeout = 5000")
             connection.execute("PRAGMA foreign_keys = ON")
-            with connection:
+            connection.execute("PRAGMA synchronous = NORMAL")
+            if write:
+                with connection:
+                    yield connection
+            else:
                 yield connection
         finally:
             connection.close()
@@ -507,14 +512,22 @@ class ActivityStore:
     def _utc_text(value: datetime) -> str:
         if value.tzinfo is None or value.utcoffset() is None:
             raise ValueError("Database timestamps must be timezone-aware.")
-        return value.astimezone(timezone.utc).isoformat(timespec="microseconds")
+        return value.astimezone(UTC).isoformat(timespec="microseconds")
 
 
 def build_daily_summary(
     summary_date: date,
     observations: Sequence[ActivityObservation],
     generated_at: datetime,
+    *,
+    analytics: object | None = None,
 ) -> DailySummary:
+    from paws_ai.analytics.engine import (
+        analytics_to_summary_dict,
+        compute_daily_analytics,
+    )
+    from paws_ai.taxonomy import normalize_stored_category
+
     active_seconds = sum(
         observation.duration_seconds
         for observation in observations
@@ -528,8 +541,14 @@ def build_daily_summary(
     categories: defaultdict[str, float] = defaultdict(float)
     for observation in observations:
         if not observation.is_idle:
-            categories[observation.activity_category] += observation.duration_seconds
+            normalized = normalize_stored_category(observation.activity_category)
+            categories[normalized] += observation.duration_seconds
 
+    computed_analytics = (
+        analytics
+        if analytics is not None
+        else compute_daily_analytics(summary_date, observations)
+    )
     category_totals = dict(categories)
     payload: dict[str, object] = {
         "summary_date": summary_date.isoformat(),
@@ -542,6 +561,7 @@ def build_daily_summary(
         "productivity_patterns": [],
         "improvement_suggestions": [],
         "priorities_for_tomorrow": [],
+        **analytics_to_summary_dict(computed_analytics),  # type: ignore[arg-type]
     }
     return DailySummary(
         summary_date=summary_date,

@@ -1,7 +1,7 @@
-import tempfile
 import sqlite3
+import tempfile
 import unittest
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from paws_ai.monitoring.database import ActivityStore, build_daily_summary
@@ -107,7 +107,7 @@ class ActivityStoreTests(unittest.TestCase):
         )
 
     def test_summary_is_committed_before_expired_observations_are_deleted(self) -> None:
-        now = datetime(2026, 12, 9, 20, tzinfo=timezone.utc)
+        now = datetime(2026, 12, 9, 20, tzinfo=UTC)
         old_observation = _observation(now - timedelta(hours=25))
         local_summary_date = old_observation.observed_at.astimezone().date()
         self.store.add_observation(old_observation)
@@ -126,7 +126,7 @@ class ActivityStoreTests(unittest.TestCase):
         self.assertNotIn("temporary OCR text", str(summary))
 
     def test_failed_summary_does_not_schedule_immediate_maintenance(self) -> None:
-        now = datetime(2026, 12, 9, 20, tzinfo=timezone.utc)
+        now = datetime(2026, 12, 9, 20, tzinfo=UTC)
         self.store.add_observation(_observation(now - timedelta(hours=25)))
 
         def failing_summary(summary_date, observations, generated_at):
@@ -143,7 +143,7 @@ class ActivityStoreTests(unittest.TestCase):
         self.assertGreater(manager.seconds_until_next_run(now), 60.0)
 
     def test_details_expire_at_the_exact_rolling_twenty_four_hour_boundary(self) -> None:
-        observed_at = datetime(2026, 12, 8, 12, tzinfo=timezone.utc)
+        observed_at = datetime(2026, 12, 8, 12, tzinfo=UTC)
         observation = _observation(observed_at)
         self.store.add_observation(observation)
         manager = RetentionManager(self.store)
@@ -158,7 +158,7 @@ class ActivityStoreTests(unittest.TestCase):
         self.assertEqual(self.store.observation_count(), 0)
 
     def test_summary_failure_never_deletes_unsummarized_observations(self) -> None:
-        now = datetime(2026, 12, 9, 20, tzinfo=timezone.utc)
+        now = datetime(2026, 12, 9, 20, tzinfo=UTC)
         old_observation = _observation(now - timedelta(hours=25))
         self.store.add_observation(old_observation)
 
@@ -175,9 +175,8 @@ class ActivityStoreTests(unittest.TestCase):
         with self.assertLogs(
             "paws_ai.monitoring.retention",
             level="WARNING",
-        ) as captured:
-            with self.assertRaises(SummaryGenerationError):
-                manager.run(now)
+        ) as captured, self.assertRaises(SummaryGenerationError):
+            manager.run(now)
 
         log_output = "\n".join(captured.output)
         self.assertIn("stage=daily_summary_generation", log_output)
@@ -192,7 +191,7 @@ class ActivityStoreTests(unittest.TestCase):
         )
 
     def test_summary_expires_at_exactly_forty_days_after_generation(self) -> None:
-        generated_at = datetime(2026, 10, 1, 12, tzinfo=timezone.utc)
+        generated_at = datetime(2026, 10, 1, 12, tzinfo=UTC)
         summary = build_daily_summary(date(2026, 10, 1), [], generated_at)
         self.store.commit_daily_summary(summary)
         manager = RetentionManager(self.store)
@@ -207,7 +206,7 @@ class ActivityStoreTests(unittest.TestCase):
         self.assertIsNone(self.store.get_summary(date(2026, 10, 1)))
 
     def test_retention_periods_can_be_configured(self) -> None:
-        now = datetime(2026, 12, 9, 20, tzinfo=timezone.utc)
+        now = datetime(2026, 12, 9, 20, tzinfo=UTC)
         old_observation = _observation(now - timedelta(hours=13))
         summary_date = old_observation.observed_at.astimezone().date()
         self.store.add_observation(old_observation)
@@ -230,7 +229,7 @@ class ActivityStoreTests(unittest.TestCase):
         self.assertIsNone(self.store.get_summary(summary_date))
 
     def test_restart_recovery_requeues_running_summary_jobs(self) -> None:
-        now = datetime(2026, 12, 9, 20, tzinfo=timezone.utc)
+        now = datetime(2026, 12, 9, 20, tzinfo=UTC)
         old_observation = _observation(now - timedelta(hours=25))
         summary_date = old_observation.observed_at.astimezone().date()
         self.store.add_observation(old_observation)

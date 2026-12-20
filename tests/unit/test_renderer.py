@@ -6,24 +6,20 @@ from functools import partial
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
-from urllib.request import urlopen
 from unittest.mock import Mock
+from urllib.request import urlopen
 
 from paws_ai.rendering.renderer import (
+    _WEB_ROOT,
     PetModelView,
     _RendererAssetHandler,
-    _WEB_ROOT,
 )
 
 
 class RendererCallbackTests(unittest.TestCase):
     def test_cat_glb_contains_embedded_textures_rig_and_expected_clips(self) -> None:
-        model_path = (
-            Path(__file__).resolve().parents[1]
-            / "assets"
-            / "pet"
-            / "cat.glb"
-        )
+        project_root = Path(__file__).resolve().parents[2]
+        model_path = project_root / "assets" / "pet" / "cat.glb"
         data = model_path.read_bytes()
         magic, version, total_length = struct.unpack_from("<4sII", data)
         json_length, json_type = struct.unpack_from("<I4s", data, 12)

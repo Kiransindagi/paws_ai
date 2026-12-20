@@ -1,6 +1,6 @@
-from pathlib import Path
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from PySide6.QtCore import QPoint, QPointF, QRect, Qt, Signal
@@ -8,9 +8,9 @@ from PySide6.QtGui import QGuiApplication, QImage, QMouseEvent
 from PySide6.QtWidgets import QApplication, QWidget
 
 from paws_ai.behavior import PetBehavior
-from paws_ai.pet_widget import PetWidget
-from paws_ai.pet_preferences import PetPreferences
 from paws_ai.pet_events import PetEvent, PetEventType
+from paws_ai.pet_preferences import PetPreferences
+from paws_ai.pet_widget import PetWidget
 
 
 class _StubModelView(QWidget):
@@ -58,12 +58,9 @@ class PetWidgetTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.application = QApplication.instance() or QApplication([])
-        cls.asset_path = (
-            Path(__file__).resolve().parents[1]
-            / "assets"
-            / "monkey"
-            / "monkey_idle.png"
-        )
+        # Assets are in the project root, not under tests/
+        project_root = Path(__file__).resolve().parents[2]
+        cls.asset_path = project_root / "assets" / "monkey" / "monkey_idle.png"
 
     def setUp(self) -> None:
         self.renderer_patch = patch(
@@ -90,12 +87,8 @@ class PetWidgetTests(unittest.TestCase):
         self.assertEqual(image.pixelColor(420, 350).alpha(), 255)
 
     def test_widget_uses_the_copied_glb_and_renderer_fills_the_window(self) -> None:
-        expected_model = (
-            Path(__file__).resolve().parents[1]
-            / "assets"
-            / "pet"
-            / "cat.glb"
-        )
+        project_root = Path(__file__).resolve().parents[2]
+        expected_model = project_root / "assets" / "pet" / "cat.glb"
 
         self.assertTrue(expected_model.is_file())
         self.assertEqual(self.pet._renderer.model_path, expected_model)
@@ -192,8 +185,8 @@ class PetWidgetTests(unittest.TestCase):
         overhang = self.pet._edge_overhang()
         min_x = bounds.left() - overhang.x()
         min_y = bounds.top() - overhang.y()
-        max_x = bounds.right() - self.pet.width() + 1 + overhang.x()
-        max_y = bounds.bottom() - self.pet.height() + 1 + overhang.y()
+        bounds.right() - self.pet.width() + 1 + overhang.x()
+        bounds.bottom() - self.pet.height() + 1 + overhang.y()
 
         with (
             patch("paws_ai.pet_widget.random.random", return_value=0.0),

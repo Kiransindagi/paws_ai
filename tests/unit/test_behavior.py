@@ -110,10 +110,7 @@ class BehaviorControllerTests(unittest.TestCase):
             start_time=0.0,
             preferences=PetPreferences(personality=Personality.PLAYFUL),
         )
-        counts = {
-            behavior: 0
-            for behavior in controller.idle_behavior_weights(0.0)
-        }
+        counts = dict.fromkeys(controller.idle_behavior_weights(0.0), 0)
 
         for _ in range(1000):
             counts[controller.choose_idle_behavior(0.0)] += 1

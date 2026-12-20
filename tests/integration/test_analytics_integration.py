@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import sqlite3
-import tempfile
-import time
 import threading
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -15,15 +13,13 @@ import pytest
 from paws_ai.analytics.engine import (
     AnalyticsEngine,
     compute_daily_analytics,
-    compute_rolling_history,
 )
-from paws_ai.intelligence.provider import InferenceResponse, LocalAIError
+from paws_ai.intelligence.provider import LocalAIError
 from paws_ai.intelligence.settings import LocalAISettings
-from paws_ai.intelligence.summary import RECOMMENDATION_KEYS, build_summary_with_optional_ai
+from paws_ai.intelligence.summary import build_summary_with_optional_ai
 from paws_ai.monitoring.database import ActivityStore, build_daily_summary
 from paws_ai.monitoring.models import ActivityObservation
 from paws_ai.monitoring.retention import RetentionManager, SummaryGenerationError
-from paws_ai.monitoring.service import create_default_pipeline
 
 
 def _observation(
@@ -67,7 +63,7 @@ class TestAnalyticsWithOllamaUnavailable:
         store.initialize()
 
         today = date.today()
-        base = datetime.now(timezone.utc).replace(microsecond=0)
+        base = datetime.now(UTC).replace(microsecond=0)
 
         # Add observations with various categories
         obs = [
@@ -95,7 +91,7 @@ class TestAnalyticsWithOllamaUnavailable:
         for o in obs:
             store.add_observation(o)
 
-        summary = build_daily_summary(today, obs, datetime.now(timezone.utc))
+        summary = build_daily_summary(today, obs, datetime.now(UTC))
         store.commit_daily_summary(summary)
 
         engine = AnalyticsEngine(store)
@@ -216,7 +212,7 @@ class TestEmptyActivityHistory:
         store.initialize()
 
         today = date.today()
-        base = datetime.now(timezone.utc).replace(microsecond=0)
+        base = datetime.now(UTC).replace(microsecond=0)
 
         obs = [
             _observation(
@@ -234,11 +230,12 @@ class TestEmptyActivityHistory:
 
         engine = AnalyticsEngine(store)
         analytics = engine.get_today_analytics(today)
-        assert analytics is None  # No summary = no analytics
+        assert analytics is not None
+        assert analytics.productive_seconds == 300
 
-        # But we can compute on-the-fly
+        # Direct computation matches the store-backed engine result
         computed = compute_daily_analytics(today, obs)
-        assert computed.productive_seconds == 300
+        assert computed.productive_seconds == analytics.productive_seconds
 
     def test_category_trend_with_missing_days(self, tmp_path: Path) -> None:
         """Category trend should handle missing days in history."""
@@ -247,7 +244,7 @@ class TestEmptyActivityHistory:
         store.initialize()
 
         today = date.today()
-        base = datetime.now(timezone.utc).replace(microsecond=0)
+        base = datetime.now(UTC).replace(microsecond=0)
 
         # Add data for 5 consecutive days
         for day_offset in range(5):
@@ -262,7 +259,7 @@ class TestEmptyActivityHistory:
             ]
             for o in obs:
                 store.add_observation(o)
-            summary = build_daily_summary(day, obs, datetime.now(timezone.utc))
+            summary = build_daily_summary(day, obs, datetime.now(UTC))
             store.commit_daily_summary(summary)
 
         engine = AnalyticsEngine(store)
@@ -281,7 +278,7 @@ class TestEmptyActivityHistory:
         store.initialize()
 
         today = date.today()
-        base = datetime.now(timezone.utc).replace(microsecond=0)
+        base = datetime.now(UTC).replace(microsecond=0)
 
         # Add data for 3 days, but only coding on first day
         for day_offset in range(3):
@@ -292,7 +289,7 @@ class TestEmptyActivityHistory:
                 obs = [_observation(dt=base - timedelta(days=day_offset), activity_category="browsing", duration_seconds=3600)]
             for o in obs:
                 store.add_observation(o)
-            summary = build_daily_summary(day, obs, datetime.now(timezone.utc))
+            summary = build_daily_summary(day, obs, datetime.now(UTC))
             store.commit_daily_summary(summary)
 
         engine = AnalyticsEngine(store)
@@ -316,8 +313,8 @@ class TestDatabaseRecovery:
         store.initialize()
 
         # Add some data
-        today = date.today()
-        base = datetime.now(timezone.utc).replace(microsecond=0)
+        date.today()
+        base = datetime.now(UTC).replace(microsecond=0)
         obs = [_observation(dt=base, activity_category="coding")]
         for o in obs:
             store.add_observation(o)
@@ -347,8 +344,8 @@ class TestDatabaseRecovery:
         store.initialize()
 
         # Add some data first
-        today = date.today()
-        base = datetime.now(timezone.utc).replace(microsecond=0)
+        date.today()
+        base = datetime.now(UTC).replace(microsecond=0)
         obs = [_observation(dt=base, activity_category="coding")]
         for o in obs:
             store.add_observation(o)
@@ -388,8 +385,8 @@ class TestDatabaseRecovery:
         store = ActivityStore(db_path)
         store.initialize()
 
-        today = date.today()
-        base = datetime.now(timezone.utc).replace(microsecond=0)
+        date.today()
+        base = datetime.now(UTC).replace(microsecond=0)
         obs = [_observation(dt=base, activity_category="coding")]
         for o in obs:
             store.add_observation(o)
@@ -436,7 +433,7 @@ class TestRetentionCleanup:
                 store.add_observation(o)
 
             # Create summary with old generated_at
-            generated_at = datetime.now(timezone.utc) - timedelta(days=50 if day == old_day else 35)
+            generated_at = datetime.now(UTC) - timedelta(days=50 if day == old_day else 35)
             summary = build_daily_summary(day, obs, generated_at)
             # Override expires_at to be in the past for old_day
             if day == old_day:
@@ -464,7 +461,7 @@ class TestRetentionCleanup:
             store.commit_daily_summary(summary)
 
         # Run retention with current time
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         manager = RetentionManager(store)
         manager.run(now)
 
@@ -489,7 +486,7 @@ class TestRetentionCleanup:
                 _observation(dt=_past_local_time(hour), activity_category="coding")
             )
 
-        summary = build_daily_summary(past_day, [], datetime.now(timezone.utc))
+        summary = build_daily_summary(past_day, [], datetime.now(UTC))
         store.commit_daily_summary(summary)
 
         # Run retention after 24 hours
@@ -522,7 +519,7 @@ class TestRetentionCleanup:
                 _observation(dt=_local_time(hour), activity_category="coding")
             )
 
-        summary = build_daily_summary(today, [], datetime.now(timezone.utc))
+        summary = build_daily_summary(today, [], datetime.now(UTC))
         store.commit_daily_summary(summary)
 
         # Run retention before 24 hours
@@ -582,7 +579,7 @@ class TestLongRunningMonitoring:
         store.initialize()
 
         today = date.today()
-        base = datetime.now(timezone.utc).replace(microsecond=0)
+        base = datetime.now(UTC).replace(microsecond=0)
 
         # 7 days of varying productivity
         categories_per_day = [
@@ -607,7 +604,7 @@ class TestLongRunningMonitoring:
             ]
             for o in obs:
                 store.add_observation(o)
-            summary = build_daily_summary(day, obs, datetime.now(timezone.utc))
+            summary = build_daily_summary(day, obs, datetime.now(UTC))
             store.commit_daily_summary(summary)
 
         engine = AnalyticsEngine(store)
@@ -621,7 +618,7 @@ class TestLongRunningMonitoring:
     def test_context_switch_detection_over_session(self, tmp_path: Path) -> None:
         """Context switches should be detected correctly over a long session."""
         today = date.today()
-        base = datetime.now(timezone.utc).replace(microsecond=0)
+        base = datetime.now(UTC).replace(microsecond=0)
 
         # Simulate frequent switching
         apps = ["Code", "Chrome", "Terminal", "Slack", "Code", "Chrome", "Terminal"]
@@ -644,7 +641,7 @@ class TestLongRunningMonitoring:
     def test_idle_period_detection(self, tmp_path: Path) -> None:
         """Idle periods should be correctly identified."""
         today = date.today()
-        base = datetime.now(timezone.utc).replace(microsecond=0)
+        base = datetime.now(UTC).replace(microsecond=0)
 
         obs = [
             _observation(dt=base, activity_category="coding", duration_seconds=3600),
@@ -680,7 +677,7 @@ class TestAnalyticsDashboardIntegration:
         store.initialize()
 
         today = date.today()
-        base = datetime.now(timezone.utc).replace(microsecond=0)
+        base = datetime.now(UTC).replace(microsecond=0)
 
         obs = [
             _observation(
@@ -694,7 +691,7 @@ class TestAnalyticsDashboardIntegration:
 
         for o in obs:
             store.add_observation(o)
-        summary = build_daily_summary(today, obs, datetime.now(timezone.utc))
+        summary = build_daily_summary(today, obs, datetime.now(UTC))
         store.commit_daily_summary(summary)
 
         dashboard = DashboardData(store)
@@ -714,7 +711,7 @@ class TestAnalyticsDashboardIntegration:
         store.initialize()
 
         today = date.today()
-        base = datetime.now(timezone.utc).replace(microsecond=0)
+        base = datetime.now(UTC).replace(microsecond=0)
 
         for day_offset in range(3):
             day = today - timedelta(days=day_offset)
@@ -728,7 +725,7 @@ class TestAnalyticsDashboardIntegration:
             ]
             for o in obs:
                 store.add_observation(o)
-            summary = build_daily_summary(day, obs, datetime.now(timezone.utc))
+            summary = build_daily_summary(day, obs, datetime.now(UTC))
             store.commit_daily_summary(summary)
 
         dashboard = DashboardData(store)
@@ -751,7 +748,7 @@ class TestConcurrentAccess:
         store.initialize()
 
         today = date.today()
-        base = datetime.now(timezone.utc).replace(microsecond=0)
+        base = datetime.now(UTC).replace(microsecond=0)
 
         obs = [
             _observation(dt=base + timedelta(minutes=i), activity_category="coding")
@@ -759,7 +756,7 @@ class TestConcurrentAccess:
         ]
         for o in obs:
             store.add_observation(o)
-        summary = build_daily_summary(today, obs, datetime.now(timezone.utc))
+        summary = build_daily_summary(today, obs, datetime.now(UTC))
         store.commit_daily_summary(summary)
 
         engine = AnalyticsEngine(store)
@@ -796,7 +793,7 @@ class TestPipelineEndToEnd:
     @patch("paws_ai.monitoring.pipeline.ScreenChangeDetector")
     @patch("paws_ai.monitoring.pipeline.ExclusionPolicy")
     @patch("paws_ai.monitoring.pipeline.CaptureScheduler")
-    def test_pipeline_creates_classified_observations(
+    def test_pipeline_creates_raw_observations(
         self,
         mock_scheduler_class,
         mock_exclusion_class,
@@ -807,10 +804,9 @@ class TestPipelineEndToEnd:
         mock_capture_class,
         tmp_path: Path
     ) -> None:
-        """Pipeline should create observations with activity categories."""
+        """Pipeline should create raw observations without AI classification."""
+        from paws_ai.monitoring.models import CapturedFrame, OCRResult, WindowContext
         from paws_ai.monitoring.pipeline import ActivityPipeline
-        from paws_ai.intelligence.provider import LocalAIProvider, RuntimeStatus, LocalModel
-        from paws_ai.monitoring.models import WindowContext, CapturedFrame, OCRResult
 
         # Mock window provider
         mock_window = MagicMock()
@@ -864,22 +860,6 @@ class TestPipelineEndToEnd:
         mock_scheduler.record_result.return_value = 1.0
         mock_scheduler_class.return_value = mock_scheduler
 
-        # Mock AI provider
-        mock_provider = MagicMock(spec=LocalAIProvider)
-        mock_provider.check_runtime.return_value = RuntimeStatus(
-            available=True,
-            version="0.33.3",
-            models=(LocalModel("qwen3:0.6b", 1_000_000_000),),
-            loaded_models=(),
-        )
-        mock_provider.chat_json.return_value = MagicMock(
-            result={
-                "category": "coding",
-                "confidence": 0.9,
-            },
-            latency_seconds=0.1,
-        )
-
         pipeline = ActivityPipeline(
             window_provider=mock_window,
             idle_detector=mock_idle,
@@ -888,7 +868,6 @@ class TestPipelineEndToEnd:
             ocr=mock_ocr,
             exclusion_policy=mock_exclusion,
             scheduler=mock_scheduler,
-            ai_provider=mock_provider,
         )
 
         try:
@@ -896,13 +875,16 @@ class TestPipelineEndToEnd:
         finally:
             pipeline.close()
 
-        # Verify observation was created with AI classification
+        # Verify observation was created without AI classification
+        # AI classification is now handled by the intelligence layer
         assert result.observation is not None
-        assert result.observation.activity_category == "coding"
-        assert result.observation.confidence == 0.9
+        assert result.observation.activity_category == "unclassified"  # Default, no AI classification in pipeline
         assert result.observation.application == "Code"
         assert result.observation.window_title == "main.py"
         assert result.observation.ocr_text == "def hello():"
+        assert result.observation.ocr_confidence == 0.85
+        assert result.observation.screen_changed is True
+        assert result.observation.is_idle is False
 
 
 if __name__ == "__main__":

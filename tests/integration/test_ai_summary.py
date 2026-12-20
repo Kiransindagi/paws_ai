@@ -1,5 +1,5 @@
 import unittest
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime
 from unittest.mock import MagicMock
 
 from paws_ai.intelligence.provider import InferenceResponse, LocalAIError, LocalAIProvider
@@ -12,7 +12,7 @@ from paws_ai.intelligence.summary import (
 )
 from paws_ai.monitoring.models import ActivityObservation
 
-NOW = datetime(2026, 12, 15, 12, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
 
 
 def _observation(title: str, category: str, idle: bool = False) -> ActivityObservation:

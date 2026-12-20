@@ -3,7 +3,7 @@ import tempfile
 import threading
 import time
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -34,7 +34,7 @@ from paws_ai.intelligence.settings_dialog import LocalAISettingsDialog
 from paws_ai.intelligence.settings_store import LocalAISettingsStore
 from paws_ai.monitoring.database import ActivityStore
 from paws_ai.monitoring.models import ActivityObservation
-from paws_ai.pet_events import PetEvent, PetEventType
+from paws_ai.pet_events import PetEventType
 
 
 def _observation(
@@ -47,7 +47,7 @@ def _observation(
     idle: bool = False,
 ) -> ActivityObservation:
     return ActivityObservation(
-        observed_at=datetime(2026, 12, 10, tzinfo=timezone.utc)
+        observed_at=datetime(2026, 12, 10, tzinfo=UTC)
         + timedelta(seconds=seconds),
         application=application,
         process_name=application,
@@ -419,9 +419,8 @@ class LocalAIProviderTests(unittest.TestCase):
         with patch(
             "paws_ai.intelligence.provider.http.client.HTTPConnection",
             self._Connection,
-        ):
-            with self.assertRaises(LocalAIError):
-                LocalAIProvider().chat_json("local:small", "system", "user")
+        ), self.assertRaises(LocalAIError):
+            LocalAIProvider().chat_json("local:small", "system", "user")
 
     def test_runtime_unavailable_is_reported_without_raising(self) -> None:
         provider = LocalAIProvider()
@@ -443,9 +442,8 @@ class LocalAIProviderTests(unittest.TestCase):
         with patch(
             "paws_ai.intelligence.provider.http.client.HTTPConnection",
             TimeoutConnection,
-        ):
-            with self.assertRaisesRegex(LocalAIError, "TimeoutError"):
-                LocalAIProvider().chat_json("local:small", "system", "user")
+        ), self.assertRaisesRegex(LocalAIError, "TimeoutError"):
+            LocalAIProvider().chat_json("local:small", "system", "user")
 
     def test_request_guard_cancels_before_sending_activity_fields(self) -> None:
         with patch(
@@ -497,7 +495,6 @@ class LocalAIProviderTests(unittest.TestCase):
         # Verify provider is functional
         self.assertIsNotNone(provider)
         # Verify delete_model method exists and is callable
-        import inspect
         self.assertTrue(callable(provider.delete_model))
         # Verify basic provider attributes
         self.assertTrue(hasattr(provider, '_HOST'))
@@ -942,7 +939,7 @@ class ActivityIntelligenceServiceTests(unittest.TestCase):
         provider = _FakeProvider()
         controller = self._controller(provider)
         observation = ActivityObservation(
-            observed_at=datetime(2026, 12, 10, tzinfo=timezone.utc),
+            observed_at=datetime(2026, 12, 10, tzinfo=UTC),
             application="browser.exe",
             process_name="browser.exe",
             window_title="Unclear page",

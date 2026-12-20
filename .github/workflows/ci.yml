@@ -5,7 +5,27 @@ on:
   pull_request:
 
 jobs:
-  test:
+  lint-and-typecheck:
+    name: Lint & Type Check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dev dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Ruff check
+        run: ruff check .
+      - name: Ruff format check
+        run: ruff format --check .
+      - name: MyPy type check
+        run: mypy paws_ai
+
+  offline-tests:
+    name: Offline Tests (Unit + Integration)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -15,10 +35,69 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt
-      - name: Compile
+          pip install -e ".[dev]"
+      - name: Python syntax validation
         run: python -m compileall -q paws_ai tests
-      - name: Run tests
+      - name: Run offline tests
         env:
           QT_QPA_PLATFORM: offscreen
-        run: python -m unittest discover -s tests -p "test_*.py" -v
+        run: pytest tests/ -m "not requires_ollama" -v --tb=short
+
+  dependency-check:
+    name: Dependency Vulnerability Scan
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pip-audit
+        run: pip install pip-audit
+      - name: Scan dependencies
+        run: pip-audit -r requirements.txt -r requirements-monitoring.txt --desc on
+
+  # Optional: Run with Ollama in a separate workflow or manual dispatch
+  # This job is not run by default - trigger manually or via schedule
+  e2e-tests:
+    name: E2E Tests (Requires Ollama)
+    runs-on: windows-latest
+    if: false  # Set to true or trigger manually to run
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Install Ollama
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+      - name: Start Ollama and pull model
+        run: |
+          ollama serve &
+          sleep 5
+          ollama pull qwen3:0.6b
+      - name: Run E2E tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: pytest tests/e2e/ -v --tb=short
+
+  build-validation:
+    name: Package Build Validation
+    runs-on: windows-latest
+    needs: [lint-and-typecheck, offline-tests]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install build tools
+        run: pip install build
+      - name: Build package
+        run: python -m build --wheel --sdist
+      - name: Validate wheel
+        run: |
+          pip install dist/*.whl
+          python -c "import paws_ai; print('Import OK')"

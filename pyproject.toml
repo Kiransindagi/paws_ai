@@ -1,0 +1,139 @@
+[project]
+name = "paws-ai"
+version = "0.1.0"
+description = "Local-first Windows desktop companion with opt-in activity monitoring"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.12"
+authors = [
+    {name = "PAWS AI Contributors"},
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Win32 (MS Windows)",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Desktop Environment",
+]
+dependencies = [
+    "PySide6>=6.7,<7",
+    "pynput>=1.7.7,<2",
+]
+
+[project.optional-dependencies]
+monitoring = [
+    "mss>=10,<11",
+    "opencv-contrib-python==4.10.0.84",
+    "numpy==1.26.4",
+    "paddlepaddle>=3.0,<4",
+    "paddleocr>=3.0,<4",
+    "pywin32>=306,<313; sys_platform == 'win32'",
+]
+
+dev = [
+    "pytest>=9,<10",
+    "pytest-qt>=4,<5",
+    "ruff>=0.5,<1",
+    "mypy>=1.10,<2",
+    "types-setuptools>=75,<76",
+]
+
+[project.urls]
+Homepage = "https://github.com/paws-ai/paws-ai"
+Issues = "https://github.com/paws-ai/paws-ai/issues"
+Repository = "https://github.com/paws-ai/paws-ai"
+
+[build-system]
+requires = ["setuptools>=75", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["paws_ai*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "UP",  # pyupgrade
+    "B",   # flake8-bugbear
+    "C4",  # flake8-comprehensions
+    "SIM", # flake8-simplify
+    "T20", # flake8-print (no print in production code)
+]
+ignore = [
+    "S101", # assert in tests
+    "T201", # print in tests is fine
+    "T203", # print in tests is fine
+]
+exclude = [
+    ".git",
+    "__pycache__",
+    "assets/pet_candidates",
+    "paws_ai/rendering/web",
+    "paws_ai/rendering/test",
+]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"
+docstring-code-format = true
+
+[tool.mypy]
+python_version = "3.12"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = false
+ignore_missing_imports = true
+exclude = [
+    "paws_ai/rendering",
+    "tests",
+    "assets",
+]
+
+[[tool.mypy.overrides]]
+module = "paws_ai.*"
+disallow_untyped_defs = true
+warn_return_any = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests/unit", "tests/integration", "tests/e2e"]
+python_files = "test_*.py"
+python_classes = "Test*"
+python_functions = "test_*"
+addopts = "-v --tb=short"
+filterwarnings = [
+    "ignore::DeprecationWarning",
+    "ignore::PendingDeprecationWarning",
+]
+markers = [
+    "unit: fast unit tests with no external dependencies",
+    "integration: integration tests (may use SQLite, mocked services)",
+    "e2e: end-to-end tests (full pipeline, may require Ollama)",
+    "requires_ollama: tests that require a running Ollama instance",
+]
+
+[tool.coverage.run]
+source = ["paws_ai"]
+omit = [
+    "*/tests/*",
+    "*/rendering/*",
+    "*/__main__.py",
+]
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "def __repr__",
+    "raise AssertionError",
+    "raise NotImplementedError",
+    "if __name__ == .__main__.:",
+]
+show_missing = true

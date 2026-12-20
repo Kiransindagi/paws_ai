@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import replace
 from datetime import datetime, timedelta
+
 from paws_ai.intelligence.models import (
     ActivityCategory,
     ActivityClassification,
@@ -12,14 +13,9 @@ from paws_ai.intelligence.models import (
 )
 from paws_ai.monitoring.models import ActivityObservation
 from paws_ai.pet_events import PetEvent, PetEventType
+from paws_ai.taxonomy import PRODUCTIVE_CATEGORIES, UNPRODUCTIVE_CATEGORIES
 
-_PRODUCTIVE_CATEGORIES = {
-    ActivityCategory.CODING,
-    ActivityCategory.LEARNING,
-    ActivityCategory.DATA_SCIENCE,
-    ActivityCategory.RESEARCH,
-    ActivityCategory.JOB_SEARCH,
-}
+_PRODUCTIVE_CATEGORIES = PRODUCTIVE_CATEGORIES
 
 
 class ProductivityAnalyzer:
@@ -152,7 +148,7 @@ class ProductivityAnalyzer:
             return ProductivitySignal.UNKNOWN
         if classification.category in _PRODUCTIVE_CATEGORIES:
             return ProductivitySignal.PRODUCTIVE
-        if classification.category is ActivityCategory.ENTERTAINMENT:
+        if classification.category in UNPRODUCTIVE_CATEGORIES:
             return ProductivitySignal.POTENTIAL_DISTRACTION
         return ProductivitySignal.NEUTRAL
 

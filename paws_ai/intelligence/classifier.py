@@ -1,17 +1,18 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 import json
 import math
-from typing import Mapping
+from collections.abc import Mapping
+from dataclasses import dataclass
 
 from paws_ai.intelligence.models import (
     ActivityCategory,
     ActivityClassification,
-    ClassifiedObservation,
     ClassificationSource,
+    ClassifiedObservation,
 )
 from paws_ai.monitoring.models import ActivityObservation
+from paws_ai.taxonomy import parse_model_category
 
 MAX_OCR_CHARS = 4_000
 _MODEL_EVIDENCE_FIELDS = frozenset(
@@ -360,7 +361,7 @@ class ActivityClassifier:
         if not isinstance(raw_category, str):
             raise InvalidClassification("Model activity must be a string.")
         try:
-            category = ActivityCategory(raw_category.casefold())
+            category = parse_model_category(raw_category)
         except ValueError as error:
             raise InvalidClassification("Model returned an unsupported activity.") from error
 

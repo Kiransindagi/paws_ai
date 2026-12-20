@@ -1,7 +1,7 @@
 import sys
 import types
 import unittest
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import patch
 
 import numpy as np
@@ -397,7 +397,7 @@ class OCRPipelineTests(unittest.TestCase):
                 return [{"res": {"rec_texts": ["Safe text"], "rec_scores": [0.99]}}]
 
         fake_module = types.ModuleType("paddleocr")
-        setattr(fake_module, "PaddleOCR", _FakePaddleOCR)
+        fake_module.PaddleOCR = _FakePaddleOCR
         recognizer = PaddleOCRRecognizer()
         with patch.dict(sys.modules, {"paddleocr": fake_module}):
             lines, scores = recognizer.recognize(self.frame)
@@ -464,7 +464,7 @@ class ActivityPipelineTests(unittest.TestCase):
             exclusion_policy=ExclusionPolicy(),
             scheduler=CaptureScheduler(5, 60, 60),
             idle_threshold_seconds=120,
-            now=lambda: datetime(2026, 12, 9, 12, tzinfo=timezone.utc),
+            now=lambda: datetime(2026, 12, 9, 12, tzinfo=UTC),
             monotonic=lambda: self.monotonic_value,
         )
 

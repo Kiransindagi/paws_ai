@@ -2,18 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 from paws_ai.analytics.engine import (
     AnalyticsEngine,
-    DailyAnalytics,
-    RollingHistory,
-    WorkSession,
     ContextSwitch,
-    IdlePeriod,
     compute_daily_analytics,
     compute_rolling_history,
     format_duration,
@@ -66,7 +62,7 @@ class TestAnalyticsClassification:
 class TestComputeDailyAnalytics:
     @pytest.fixture
     def sample_observations(self) -> list[ActivityObservation]:
-        base = datetime.now(timezone.utc).replace(microsecond=0)
+        base = datetime.now(UTC).replace(microsecond=0)
         return [
             ActivityObservation(
                 observed_at=base,
@@ -187,7 +183,7 @@ class TestComputeDailyAnalytics:
         assert len(analytics.work_sessions) == 0
 
     def test_extracts_work_sessions_min_3(self) -> None:
-        base = datetime.now(timezone.utc).replace(microsecond=0)
+        base = datetime.now(UTC).replace(microsecond=0)
         obs = [
             ActivityObservation(
                 observed_at=base + timedelta(seconds=i * 60),
@@ -251,13 +247,13 @@ class TestComputeRollingHistory:
         for o in obs:
             store.add_observation(o)
         # Create a minimal summary so has_daily_summary returns True
-        from paws_ai.monitoring.database import build_daily_summary, DailySummary
-        summary = build_daily_summary(day, obs, datetime.now(timezone.utc))
+        from paws_ai.monitoring.database import build_daily_summary
+        summary = build_daily_summary(day, obs, datetime.now(UTC))
         store.commit_daily_summary(summary)
 
     def test_computes_rolling_history(self, temp_db: ActivityStore) -> None:
         today = date.today()
-        base = datetime.now(timezone.utc).replace(microsecond=0)
+        base = datetime.now(UTC).replace(microsecond=0)
 
         # Add 3 days of data
         for i in range(3):
@@ -306,12 +302,12 @@ class TestAnalyticsEngine:
         for o in obs:
             store.add_observation(o)
         from paws_ai.monitoring.database import build_daily_summary
-        summary = build_daily_summary(day, obs, datetime.now(timezone.utc))
+        summary = build_daily_summary(day, obs, datetime.now(UTC))
         store.commit_daily_summary(summary)
 
     def test_get_today_analytics(self, temp_db: ActivityStore) -> None:
         today = date.today()
-        base = datetime.now(timezone.utc).replace(microsecond=0)
+        base = datetime.now(UTC).replace(microsecond=0)
         obs = [
             ActivityObservation(
                 observed_at=base,
@@ -345,7 +341,7 @@ class TestAnalyticsEngine:
 
     def test_get_category_trend(self, temp_db: ActivityStore) -> None:
         today = date.today()
-        base = datetime.now(timezone.utc).replace(microsecond=0)
+        base = datetime.now(UTC).replace(microsecond=0)
 
         for i in range(5):
             day = today - timedelta(days=i)
@@ -375,7 +371,7 @@ class TestAnalyticsEngine:
 
     def test_get_productivity_trend(self, temp_db: ActivityStore) -> None:
         today = date.today()
-        base = datetime.now(timezone.utc).replace(microsecond=0)
+        base = datetime.now(UTC).replace(microsecond=0)
 
         for i in range(5):
             day = today - timedelta(days=i)

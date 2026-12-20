@@ -1,392 +1,180 @@
 # Repository Audit — PAWS AI
 
-**Date:** 2026-12-19  
-**Scope:** `E:\projects\PAWS AI`  
-**Status:** Discovery complete. No repository changes made yet.
+**Audit date:** 2026-12-20  
+**Scope:** Read-only architectural and repository audit prior to Part 2 implementation. No source code, tests, user configurations, or backups were modified or deleted.  
+**Pre-audit backups preserved:** `docs/archive/pre-audit-2026-12-20/` and `assets/pet_candidates/production-backup/`.
 
 ---
 
-## 1. Existing Architecture
+## 1. Repository & Git Working-Tree Status
 
-PAWS AI is a local-first Windows desktop companion application written in Python 3.12+ using PySide6 for the UI layer. It is not currently a Git repository (no `.git` directory exists).
+- **Branch:** `main` (no stashes).
+- **HEAD commit:** `49bf40f` — `Backup: initial repository state before standardization` (126 tracked files).
+- **Uncommitted working-tree state (pre-existing before this audit):**
+  - 22 tracked files modified (`.github/workflows/ci.yml`, `PROJECT_STATUS.md`, `requirements-monitoring.txt`, and 19 files under `paws_ai/`).
+  - 17 tracked root test files deleted (`tests/test_*.py`).
+  - 19 untracked reorganized test files under `tests/unit/`, `tests/integration/`, and `tests/e2e/`.
+  - Untracked config/docs: `pyproject.toml`, `.env.example`, `docs/architecture/SYSTEM_ARCHITECTURE.md`, `docs/development/DEVELOPMENT_SETUP.md`, `docs/development/TEST_STRATEGY.md`, `docs/privacy/PRIVACY_MODEL.md`.
+- **Tooling configs discovered:**
+  - `.claude/settings.local.json` — 4 allow rules (`git --version`, PowerShell echo check, `claude doctor *`, `Get-Process *`).
+  - `.continue/agents/new-config.yaml` — present.
+  - **No `CLAUDE.md`** exists in the repository.
+- **Top-level layout:** `assets/`, `docs/`, `memory/`, `paws_ai/`, `tests/`, `.github/`, `.claude/`, `.continue/`, `.venv/` plus root markdown docs (`README.md`, `PROJECT_STATUS.md`, `AUDIT_SUMMARY.md`, `audit_report.md`, `LIQUID_GLASS_REDESIGN_PLAN.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `INSTALLATION.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`).
+- **Missing root `LICENSE`:** `pyproject.toml` declares `license = {text = "MIT"}`, but no `LICENSE` file exists.
 
-### Top-level responsibilities
+---
 
-| Layer | Modules | Responsibility |
+## 2. Module Inventory & Responsibilities
+
+All Python source modules live under `paws_ai/`. Earlier documentation referenced non-existent packages (`paws_ai/pet/`, `paws_ai/platform/`, `paws_ai/utils/logging.py`); those do not exist.
+
+| Path | Size | Responsibility |
 |---|---|---|
-| Application lifecycle | `paws_ai/app.py`, `paws_ai/__main__.py`, `paws_ai/__init__.py` | QApplication entry point, tray, hotkeys, window creation, signal wiring |
-| Desktop pet | `pet_widget.py`, `pet_events.py`, `pet_preferences.py`, `pet_preferences_store.py`, `behavior.py`, `tray.py`, `settings_dialog.py`, `retention_settings.py` | Transparent 3D pet window, autonomous movement, cursor interaction, preferences |
-| 3D rendering | `rendering/renderer.py`, `rendering/web/` | Qt WebEngine host for a bundled Three.js scene; GLB model playback |
-| Monitoring / capture | `monitoring/pipeline.py`, `monitoring/service.py`, `monitoring/capture.py`, `monitoring/windows.py`, `monitoring/idle.py`, `monitoring/vision.py`, `monitoring/scheduler.py` | Foreground-window detection, idle detection, screen capture, screen-change detection, capture scheduling |
-| OCR | `monitoring/ocr.py` | PaddleOCR CPU recognition with sensitive-content suppression |
-| AI / intelligence | `intelligence/service.py`, `intelligence/classifier.py`, `intelligence/provider.py`, `intelligence/models.py`, `intelligence/settings.py`, `intelligence/settings_dialog.py`, `intelligence/settings_store.py`, `intelligence/summary.py`, `intelligence/analyzer.py` | Rule-first + optional Ollama local-model classification, bounded background worker, productivity analyzer |
-| Storage | `monitoring/database.py`, `monitoring/retention.py` | SQLite activity observations, daily summaries, 24-hour detail / 40-day summary retention |
-| Dashboard | `dashboard/window.py`, `dashboard/data.py`, `dashboard/components.py`, `dashboard/charts.py` | Liquid Glass analytics dashboard, six sections |
-| Diagnostics | `monitoring/diagnostics.py` | Structured pipeline stage logging |
-| Config | `paws_ai/config.py` | Frozen `Settings` dataclass loaded from environment variables |
-
-### Key architectural characteristics
-
-- **Local-first:** No cloud AI SDKs are declared. Ollama is reached only over `127.0.0.1:11434` via `http.client`.
-- **Off by default:** Monitoring is disabled by default; requires explicit opt-in via tray or `PAWS_MONITORING_ENABLED=1`. A visible system tray is required for monitoring to start.
-- **Off-UI-thread workers:** Monitoring and intelligence both run on daemon threads; UI remains responsive.
-- **Rule-first AI:** Rule-based classification runs first; Ollama is used only as a fallback when rules are uncertain and local AI is enabled.
-- **SQLite persistence:** Observations expire after 24 hours; daily aggregate summaries are retained for 40 days. Deletion only happens after a daily summary is committed.
-- **Privacy by design:** Pre-capture exclusions (password managers, lock screen, sensitive titles), OCR credential-pattern suppression, no screenshots stored, no OCR text in logs.
-
----
-
-## 2. Current Directory Structure
-
-```
-E:\projects\PAWS AI\
-├── README.md
-├── PROJECT_STATUS.md
-├── requirements.txt                  # Core: PySide6, pynput
-├── requirements-monitoring.txt       # Optional: MSS, OpenCV, NumPy, pandas, PaddlePaddle, PaddleOCR, pywin32
-├── .github/
-│   └── workflows/
-│       └── ci.yml                    # Windows CI: compileall, unittest discover
-├── paws_ai/
-│   ├── __init__.py
-│   ├── __main__.py
-│   ├── app.py                        # Application entry point, lifecycle wiring
-│   ├── config.py                     # Settings from environment
-│   ├── hotkeys.py                    # Global hotkeys (Ctrl+Alt+P/Q)
-│   ├── tray.py                       # System tray icon and menu
-│   ├── pet_widget.py                 # Transparent 3D pet window
-│   ├── pet_events.py                 # Typed pet productivity events
-│   ├── pet_preferences.py            # Pet preference dataclasses
-│   ├── pet_preferences_store.py      # Qt settings persistence for pet
-│   ├── settings_dialog.py            # Pet settings dialog
-│   ├── retention_settings.py         # Retention settings
-│   ├── behavior.py                   # Autonomous pet behavior controller
-│   ├── rendering/
-│   │   ├── renderer.py               # Qt WebEngine Three.js host
-│   │   └── web/                      # Three.js bundle, animation controller, HTML
-│   ├── monitoring/
-│   │   ├── __init__.py
-│   │   ├── models.py                 # WindowContext, CapturedFrame, OCRResult, ActivityObservation
-│   │   ├── pipeline.py               # ActivityPipeline.poll() — capture → OCR → AI classification
-│   │   ├── service.py                # ActivityMonitoringController — daemon thread, start/pause/shutdown
-│   │   ├── capture.py                # MSSScreenCapture — foreground window capture
-│   │   ├── windows.py                # WindowsForegroundWindowProvider — Win32 foreground metadata
-│   │   ├── idle.py                   # WindowsIdleDetector — Win32 last-input tick
-│   │   ├── vision.py                 # OpenCVScreenChangeDetector — grayscale diff
-│   │   ├── ocr.py                    # PaddleOCRRecognizer, OCRProcessor with suppression
-│   │   ├── exclusions.py             # ExclusionPolicy — sensitive processes/titles
-│   │   ├── scheduler.py              # CaptureScheduler — adaptive intervals
-│   │   ├── database.py               # ActivityStore — SQLite, retention, summary jobs
-│   │   ├── retention.py              # RetentionManager, SummaryGenerator, MaintenanceReport
-│   │   ├── diagnostics.py            # log_monitor_stage, run_monitor_stage
-│   │   └── capture.py (duplicate reference above)
-│   ├── intelligence/
-│   │   ├── __init__.py
-│   │   ├── service.py                # ActivityIntelligenceController — bounded queue worker
-│   │   ├── classifier.py             # ActivityClassifier — 10 rule-based categories
-│   │   ├── provider.py               # LocalAIProvider — Ollama loopback HTTP client
-│   │   ├── models.py                 # ActivityCategory, ActivityClassification, etc.
-│   │   ├── settings.py               # LocalAISettings
-│   │   ├── settings_dialog.py        # LocalAISettingsDialog
-│   │   ├── settings_store.py         # LocalAISettingsStore
-│   │   ├── summary.py                # build_summary_with_optional_ai
-│   │   └── analyzer.py               # ProductivityAnalyzer — in-memory signals
-│   ├── dashboard/
-│   │   ├── __init__.py
-│   │   ├── window.py                 # DashboardWindow — 2551 lines, six sections
-│   │   ├── data.py                   # DashboardData — DashboardSnapshot assembly
-│   │   ├── components.py             # UI components incl. a Sparkline class
-│   │   └── charts.py                 # CategoryBarChart, DailyUsageChart, Sparkline
-│   └── analytics/
-│       └── engine.py                 # AnalyticsEngine — deterministic calculations
-├── tests/
-│   ├── test_config.py
-│   ├── test_hotkeys.py
-│   ├── test_renderer.py
-│   ├── test_pet_preferences.py
-│   ├── test_behavior.py
-│   ├── test_pet_widget.py
-│   ├── test_monitoring.py
-│   ├── test_monitoring_ui.py
-│   ├── test_activity_store.py
-│   ├── test_ai_summary.py
-│   ├── test_retention_e2e.py
-│   ├── test_dashboard_data.py
-│   ├── test_dashboard_window.py
-│   ├── test_memory_delete.py
-│   ├── test_dashboard_phase1.py
-│   ├── test_retention_settings.py
-│   ├── test_intelligence.py
-│   ├── test_analytics.py
-│   ├── test_analytics_integration.py
-├── assets/
-│   ├── pet/
-│   │   ├── cat.glb                   # Production Vuena cat model (CC0)
-│   │   └── LICENSE.txt
-│   ├── monkey/
-│   │   ├── monkey.glb                # Unused, NO license provenance
-│   │   └── monkey_idle.png           # Unused reference image, NO license provenance
-│   └── pet_candidates/
-│       ├── vuena-free-sample/        # CC0 candidate (not shipped)
-│       ├── gobkit-vol8/              # CC0 candidate (not shipped)
-│       ├── gobkit-vol6/              # Unverified candidate
-│       ├── *.zip                     # 3 zip files, licenses not reviewed
-│       ├── production-backup/        # Backup, do not ship
-│       ├── comparison-report.md
-│       └── evaluation.html/js
-├── docs/
-│   ├── phase4-architecture-audit.md
-│   ├── TEST_REPORT.md
-│   ├── FEATURE_STATUS.md
-│   ├── BUG_TRACKER.md
-│   └── ASSET_LICENSES.md
-```
+| `paws_ai/__init__.py`, `__main__.py` | 126 B | Package marker and `python -m paws_ai` entrypoint |
+| `paws_ai/app.py` | 8.9 KB | Composition root: constructs settings, pet, intelligence, monitoring, tray, hotkeys, and lazy dashboard; wires Qt signals |
+| `paws_ai/config.py` | 6.1 KB | `Settings.from_environment()` reading `PAWS_*` environment variables |
+| `paws_ai/tray.py` | 6.3 KB | `PetTray` (`QSystemTrayIcon` + context menu, monitoring toggle, dashboard launcher, error notifications) |
+| `paws_ai/hotkeys.py` | 1.3 KB | `GlobalHotkeys` (`pynput` listener for toggle/quit) |
+| `paws_ai/pet_widget.py` | 14.3 KB | Frameless, translucent, always-on-top `PetWidget` hosting `PetModelView` |
+| `paws_ai/behavior.py` | 19.3 KB | `BehaviorController` state machine (movement, idle/sleep, reactions) |
+| `paws_ai/pet_events.py` | 503 B | `PetEvent` enum dispatched from intelligence to pet |
+| `paws_ai/pet_preferences.py`, `pet_preferences_store.py` | 5.8 KB | `PetPreferences` dataclass + `QSettings("PAWS AI", "PAWS AI")` persistence |
+| `paws_ai/retention_settings.py` | 3.1 KB | Retention overrides stored in QSettings |
+| `paws_ai/settings_dialog.py` | 4.1 KB | Pet settings dialog |
+| `paws_ai/rendering/renderer.py` | 9.3 KB | `PetModelView` (`QWebEngineView` + loopback `ThreadingHTTPServer` serving Three.js bundle & `cat.glb`) |
+| `paws_ai/rendering/web/` | 1.5 MB | `index.html`, `scene.js`, `animation_controller.js`, `camera_framing.js`, bundled `scene.bundle.js` (esbuild + Three.js) |
+| `paws_ai/monitoring/service.py` | 16.1 KB | `ActivityMonitoringController` (daemon thread `PawsActivityMonitor`, lifecycle, retention loop, Qt signals) |
+| `paws_ai/monitoring/pipeline.py` | 9.3 KB | `ActivityPipeline.poll()`: idle → foreground → exclusion → capture → change → OCR → observation |
+| `paws_ai/monitoring/windows.py` | 2.2 KB | `WindowsForegroundWindowProvider` (Win32 foreground hwnd, title, process, bounds) |
+| `paws_ai/monitoring/idle.py` | 1.9 KB | `WindowsIdleDetector` (`GetLastInputInfo` + `GetTickCount`) |
+| `paws_ai/monitoring/capture.py` | 4.0 KB | `MSSScreenCapture` (foreground window bounds, RAM-only BGRA frames) |
+| `paws_ai/monitoring/vision.py` | 2.7 KB | `OpenCVScreenChangeDetector` (downscaled grayscale diff + blake2b fingerprint) |
+| `paws_ai/monitoring/ocr.py` | 4.9 KB | `PaddleOCRRecognizer` (lazy CPU PaddleOCR 3.x) + `OCRProcessor` (sensitive keyword/credential regex suppression) |
+| `paws_ai/monitoring/exclusions.py` | 1.8 KB | `ExclusionPolicy` (lock screen, excluded processes, sensitive title substrings) |
+| `paws_ai/monitoring/scheduler.py` | 1.9 KB | `CaptureScheduler` (5 s base, exponential backoff to 60 s, 60 s idle) |
+| `paws_ai/monitoring/database.py` | 22.7 KB | `ActivityStore` (SQLite WAL, schema v2, per-call connection with `timeout=10.0`), `build_daily_summary` |
+| `paws_ai/monitoring/retention.py` | 5.3 KB | `RetentionManager` (24 h detail / 40 d summary retention, retry/recovery) |
+| `paws_ai/monitoring/diagnostics.py` | 1.7 KB | Structured `monitor stage=...` logger helper |
+| `paws_ai/monitoring/models.py` | 1.7 KB | `WindowContext`, `CapturedFrame`, `OCRResult`, `ActivityObservation` |
+| `paws_ai/intelligence/service.py` | 21.4 KB | `ActivityIntelligenceController` (bounded queue of 32, cache, rule-first + optional Ollama, analyzer, signals) |
+| `paws_ai/intelligence/classifier.py` | 16.3 KB | `ActivityClassifier` (keyword/app rule tables + prompt builder + strict JSON response validator) |
+| `paws_ai/intelligence/provider.py` | 11.0 KB | `LocalAIProvider` (`http.client` hardcoded to `127.0.0.1:11434`) + `available_system_memory_bytes()` |
+| `paws_ai/intelligence/analyzer.py` | 11.2 KB | `ProductivityAnalyzer` (focus/distraction tracking → `ProductivityInsights` & `PetEvent`) |
+| `paws_ai/intelligence/summary.py` | 12.5 KB | `SummaryPrompt`, `validate_recommendations`, `build_summary_with_optional_ai`, `build_local_summary` |
+| `paws_ai/intelligence/settings.py`, `settings_store.py`, `settings_dialog.py` | 12.5 KB | `LocalAISettings` (default `qwen3:8b`, disabled), QSettings store, dialog |
+| `paws_ai/intelligence/models.py` | 2.2 KB | `ActivityCategory`, `ClassificationSource`, `ProductivitySignal`, `ActivityClassification` |
+| `paws_ai/analytics/engine.py` | 20.7 KB | `AnalyticsEngine`, `WorkSession`, `ContextSwitch`, `IdlePeriod`, `DailyAnalytics`, `RollingHistory` |
+| `paws_ai/dashboard/window.py` | **103.9 KB** | `DashboardWindow` (2,644 lines, 6 pages) + inline "Liquid Glass" widgets |
+| `paws_ai/dashboard/components.py` | 19.4 KB | Separate component set (`PremiumCard`, `StatusIndicator`, `MetricCard`, `EmptyState`, `SectionHeader`, `ConnectionStatus`, `ActivityTimeline`, `InsightPanel`) |
+| `paws_ai/dashboard/charts.py` | 10.4 KB | QPainter charts (`CategoryBarChart`, `DailyUsageChart`, `Sparkline`) |
+| `paws_ai/dashboard/data.py` | 6.4 KB | `DashboardData`, `DashboardSnapshot`, `DaySnapshot` |
+| `paws_ai/dashboard/workers.py` | 13.8 KB | `DashboardWorkerManager` + 6 `QRunnable` workers (only `SnapshotWorker` actively drives UI) |
 
 ---
 
-## 3. Dependency Relationships
+## 3. Dependencies & Runtime Environment
 
-### Runtime (requirements.txt)
-- `PySide6>=6.7,<7` — Qt GUI framework (Windows, Linux, macOS)
-- `pynput>=1.7.7,<2` — Global hotkey registration
+**Runtime (`.venv`, Python 3.12.10):**
 
-### Optional monitoring (requirements-monitoring.txt)
-- `mss>=10,<11` — Screen capture (cross-platform, used on Windows)
-- `opencv-contrib-python==4.10.0.84` — Screen-change detection
-- `numpy==1.26.4` — Array ops for OCR / change detection
-- `pandas>=2,<3` — Declared but **not imported anywhere in the source** (dead dependency candidate)
-- `paddlepaddle>=3.0,<4` — PaddleOCR inference backend (heavy, Windows-only wheel)
-- `paddleocr>=3.0,<4` — Local OCR recognition
-- `pywin32>=306,<313; sys_platform == "win32"` — Win32 API for idle detection and foreground window metadata
-
-### Internal (paws_ai package)
-- `app.py` imports from: config, monitoring.database, monitoring.diagnostics, monitoring.models, monitoring.pipeline, monitoring.retention, dashboard.data, dashboard.window, hotkeys, intelligence.service, intelligence.settings, intelligence.settings_dialog, intelligence.settings_store, intelligence.summary, monitoring.service, pet_widget, pet_preferences_store, retention_settings, settings_dialog, tray
-- `monitoring/pipeline.py` imports from: monitoring models, exclusions, diagnostics, scheduler, intelligence.provider
-- `monitoring/service.py` imports from: monitoring database, retention, pipeline (via factory), config
-- `intelligence/service.py` imports from: intelligence analyzer, classifier, models, provider, settings, monitoring.database, monitoring.models
-- `monitoring/ocr.py` imports: cv2, numpy, paddleocr (lazy), monitoring.models
-- `monitoring/windows.py` imports: pywintypes, win32api, win32con, win32gui, win32process
-- `monitoring/idle.py` imports: win32api (lazy)
-- `dashboard/*` imports: dashboard.data, dashboard.window, monitoring.database, intelligence, etc.
-
-### Key dependency concerns
-1. **`pandas` is declared in `requirements-monitoring.txt` but never imported** in any source file. It should be removed unless a future feature requires it.
-2. **PaddlePaddle is a very heavy dependency** (~100+ MB wheel) for local OCR. It is optional and gated behind monitoring opt-in, which is acceptable, but its size should be documented.
-3. **No Ollama Python client** is used — `LocalAIProvider` uses `http.client` directly against `127.0.0.1:11434`. This is good: no extra inference SDK dependency.
-4. **`pynput`** requires admin/elevated privileges on Windows for global hotkeys — documented limitation.
-
----
-
-## 4. Duplicate Modules
-
-### Duplicate `Sparkline` class
-- `paws_ai/dashboard/charts.py` (lines ~247-302): `Sparkline` class
-- `paws_ai/dashboard/components.py` (around line 702): second `Sparkline` class
-
-These appear to be functionally identical custom-painted sparkline widgets. One should be removed and the other imported where needed.
-
-### Duplicate path constants / retention values
-- `monitoring/capture.py` defines `DETAIL_RETENTION = timedelta(hours=24)` and `SUMMARY_RETENTION = timedelta(days=40)`
-- `monitoring/database.py` defines `_DETAIL_RETENTION` and `_SUMMARY_RETENTION` with the same values
-- `monitoring/retention.py` imports `DETAIL_RETENTION` and `SUMMARY_RETENTION` from `capture.py` and uses them as defaults
-
-This is a minor duplication: `capture.py` exports retention constants that belong in `database.py` or `retention.py`. Not critical but worth consolidating.
-
-### Dead / unused files
-- `assets/monkey/monkey.glb` — retired per README, no license
-- `assets/monkey/monkey_idle.png` — unused reference image, no license
-- `assets/pet_candidates/*` — candidate models, not needed for release
-- `pandas` dependency — declared, never imported
-
----
-
-## 5. Dead Code Candidates
-
-| Candidate | Location | Notes |
-|---|---|---|
-| `pandas` | `requirements-monitoring.txt` | Declared, zero imports in source |
-| `assets/monkey/monkey.glb` | `assets/monkey/` | Retired per README; no license provenance |
-| `assets/monkey/monkey_idle.png` | `assets/monkey/` | Reference only; no license provenance |
-| `assets/pet_candidates/*` | `assets/pet_candidates/` | Candidate models, zip files, evaluation artifacts; not needed for release |
-| Duplicate `Sparkline` | `dashboard/components.py` | Same class exists in `dashboard/charts.py` |
-
-No obvious dead Python modules — every file under `paws_ai/` is imported or used by `app.py` or tests.
-
----
-
-## 6. Test Inventory
-
-20 test modules, ~232 tests (verified passing with Ollama available):
-
-| Test module | Coverage | Environment dependencies |
-|---|---|---|
-| `test_config.py` | Settings parsing/validation | Offline |
-| `test_hotkeys.py` | Global hotkeys | Offline (may require pynput) |
-| `test_renderer.py` | Three.js bundle / renderer | Node.js |
-| `test_pet_preferences.py` | Pet preferences | Offline |
-| `test_behavior.py` | Pet behavior controller | Offline |
-| `test_pet_widget.py` | Pet widget | Offscreen Qt |
-| `test_monitoring.py` | Monitoring pipeline | Mocked MSS/window; offline |
-| `test_monitoring_ui.py` | Monitoring UI integration | Offscreen Qt |
-| `test_activity_store.py` | SQLite store | Offline |
-| `test_ai_summary.py` | AI summary | Offline / mocked Ollama |
-| `test_retention_e2e.py` | Retention end-to-end | Offline |
-| `test_dashboard_data.py` | Dashboard data | Offline |
-| `test_dashboard_window.py` | Dashboard window | Offscreen Qt |
-| `test_memory_delete.py` | Data deletion | Offline |
-| `test_dashboard_phase1.py` | Dashboard phase 1 | Offline |
-| `test_retention_settings.py` | Retention settings | Offline |
-| `test_intelligence.py` | Intelligence service | Mocked Ollama |
-| `test_analytics.py` | Analytics engine | Offline |
-| `test_analytics_integration.py` | Analytics integration | Offline |
-
-**Tests requiring external services:** Ollama-dependent tests are skipped when Ollama is unavailable (verified: 232 passed with Ollama running vs. 185 passed / 1 skipped without it).
-
-**No performance or security test directory exists.** The `tests/` directory is flat — no `unit/`, `integration/`, `e2e/` substructure.
-
----
-
-## 7. Configuration Inventory
-
-### Source code configuration
-- `paws_ai/config.py` — `Settings` dataclass (frozen), `from_environment()` factory. All env vars documented in README.md table.
-
-### Environment variables
-| Variable | Default | Scope |
-|---|---|---|
-| `PAWS_HOTKEY_TOGGLE` | `<ctrl>+<alt>+p` | Hotkeys |
-| `PAWS_HOTKEY_QUIT` | `<ctrl>+<alt>+q` | Hotkeys |
-| `PAWS_MOVEMENT_SPEED` | `85` | Pet movement |
-| `PAWS_MOVEMENT_INTERVAL_MS` | `16` | Pet movement |
-| `PAWS_MONITORING_ENABLED` | `0` | Monitoring opt-in |
-| `PAWS_CAPTURE_INTERVAL_SECONDS` | `5` | Capture |
-| `PAWS_MAX_CAPTURE_INTERVAL_SECONDS` | `60` | Capture |
-| `PAWS_IDLE_THRESHOLD_SECONDS` | `120` | Idle |
-| `PAWS_IDLE_INTERVAL_SECONDS` | `60` | Idle |
-| `PAWS_DETAIL_RETENTION_HOURS` | `24` | Retention |
-| `PAWS_SUMMARY_RETENTION_DAYS` | `40` | Retention |
-| `PAWS_ACTIVITY_DATABASE` | `%LOCALAPPDATA%\PAWS AI\activity.sqlite3` | Storage |
-| `PAWS_DATA_DIR` | `%LOCALAPPDATA%\PAWS AI` | Storage |
-| `PAWS_EXCLUDED_PROCESSES` | built-in set | Privacy |
-| `PAWS_SENSITIVE_TITLE_TERMS` | built-in set | Privacy |
-| `PAWS_LOCAL_AI_ENABLED` | `0` | Local AI |
-| `PAWS_ACTIVITY_INSIGHTS_ENABLED` | `0` | Insights |
-
-### Missing
-- No `.env.example` file exists
-- No `pyproject.toml` exists (only `requirements.txt` and `requirements-monitoring.txt`)
-- No `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`
-- No `.github/` beyond `ci.yml`
-
----
-
-## 8. Security Concerns
-
-### Critical
-
-1. **`monitoring/pipeline.py` lines 307-312: silent exception swallowing.** Two `except Exception: pass` blocks around Ollama `chat_json()` calls catch ALL exceptions including `LocalAIError` and generic `Exception` without logging or re-raising. This violates the project's own "do not silently swallow exceptions" security rule. Inference failures are silently dropped and rule-based classification continues — acceptable behavior, but the failure must at least be logged at WARNING level for observability.
-
-2. **No `.env.example`** — developers may accidentally commit real credentials if they create a `.env` file.
-
-3. **No `SECURITY.md`** — no security policy, no vulnerability reporting process.
-
-4. **OCR text containing credentials is suppressed** (good), but window titles and application names are stored in SQLite unencrypted. A user with file access can read them.
-
-5. **Global hotkeys via `pynput`** may require elevated privileges on Windows — potential UAC prompt or silent failure.
-
-6. **No API keys in source** — verified clean. Ollama is loopback-only.
-
-### Moderate
-
-7. **`ActivityStore` stores window titles and application names** in SQLite plaintext. These may contain sensitive information (document names, URLs, etc.).
-
-8. **Database WAL mode** — `PRAGMA journal_mode = WAL` creates `-wal` and `-shm` sidecar files that may linger after crashes.
-
----
-
-## 9. Technical Debt
-
-| Item | Location | Severity | Notes |
+| Package | Spec | Installed | Notes |
 |---|---|---|---|
-| Silent exception swallowing | `monitoring/pipeline.py:307-312` | High | Two bare `except Exception: pass` blocks; no logging of inference failures |
-| Duplicate `Sparkline` class | `dashboard/charts.py` vs `dashboard/components.py` | Medium | Same widget defined twice; consolidation candidate |
-| `pandas` unused dependency | `requirements-monitoring.txt` | Low | Declared, never imported |
-| Retention constants duplicated | `monitoring/capture.py` vs `monitoring/database.py` | Low | `DETAIL_RETENTION`/`SUMMARY_RETENTION` in both |
-| Flat test directory | `tests/` | Low | No unit/integration/e2e separation |
-| No `.env.example` | Project root | Medium | Credential safety |
-| No `pyproject.toml` | Project root | Medium | Only `requirements.txt` |
-| No `SECURITY.md` / `CONTRIBUTING.md` / `CHANGELOG.md` | Project root | Medium | Missing standard docs |
-| Not a Git repository | `.git` missing | High | No version control, no branching, no CI integration |
-| `monitoring/service.py` initializes SQLite at launch even when monitoring disabled | `monitoring/service.py:_run` | Low | Creates database file at startup with monitoring off (BUG_TRACKER Q-001) |
-| Sensitive title substring matching | `monitoring/exclusions.py` | Medium | "login", "vault" can exclude ordinary windows (usability issue) |
-| `dashboard/window.py` is 2551 lines | `dashboard/window.py` | Medium | Large single file; hard to maintain |
-| `dashboard/components.py` is 507 lines with duplicate Sparkline | `dashboard/components.py` | Medium | Contains duplicate Sparkline class |
+| `PySide6` (+ WebEngine) | `>=6.7,<7` | `6.12.1` | Core GUI + WebGL 3D pet |
+| `pynput` | `>=1.7.7,<2` | `1.8.2` | Global hotkeys |
+| `mss` | `>=10,<11` | `10.2.0` | Optional monitoring |
+| `opencv-contrib-python` | `==4.10.0.84` | `4.10.0.84` | Pinned; change detection & BGRA→RGB |
+| `numpy` | `==1.26.4` | `1.26.4` | Pinned for OpenCV/Paddle compatibility |
+| `paddlepaddle` | `>=3.0,<4` | `3.3.1` | CPU OCR backend (in-process GIL risk) |
+| `paddleocr` / `paddlex` | `>=3.0,<4` | `3.8.0` | Cached models: `PP-OCRv6_medium_det`, `PP-OCRv6_medium_rec` |
+| `pywin32` | `>=306,<313` | `312` | Windows-only Win32 API |
+| `pytest` / `pytest-qt` | `>=9,<10` / `>=4,<5` | `9.2.0` / `4.5.0` | Dev/test |
+| `ruff` / `mypy` | `>=0.5,<1` / `>=1.10,<2` | `0.17.8` / `2.5.0` | Lint/type check |
+| `requests` | (transitive) | `2.34.2` | Not used directly by `LocalAIProvider` |
+
+**Dependency / packaging notes:**
+- No embedding, vector DB, or cloud AI SDKs installed (`torch`, `sentence-transformers`, `chromadb`, `faiss`, `openai`, `anthropic` absent).
+- Node `paws_ai/rendering/node_modules/` contains `three` and `esbuild` for bundling `scene.bundle.js`.
+- `pyproject.toml` uses deprecated top-level `select` / `ignore` keys under `[tool.ruff]` instead of `[tool.ruff.lint]`.
 
 ---
 
-## 10. Recommended Changes
+## 4. Configuration, Schema & Live Database Audit
 
-### Immediate (before any restructuring)
-1. **Fix silent exception swallowing** in `monitoring/pipeline.py:307-312` — replace `except Exception: pass` with targeted `except LocalAIError` logging at WARNING level.
-2. **Git init** — the project is not under version control. Initialize a Git repository before making any changes.
-3. **Create `.env.example`** with placeholder-only values.
+### Environment variables (`paws_ai/config.py` / `.env.example`)
+Parsed: `PAWS_HOTKEY_TOGGLE`, `PAWS_HOTKEY_QUIT`, `PAWS_MOVEMENT_SPEED`, `PAWS_MOVEMENT_INTERVAL_MS`, `PAWS_MONITORING_ENABLED`, `PAWS_CAPTURE_INTERVAL_SECONDS`, `PAWS_MAX_CAPTURE_INTERVAL_SECONDS`, `PAWS_IDLE_THRESHOLD_SECONDS`, `PAWS_IDLE_INTERVAL_SECONDS`, `PAWS_DETAIL_RETENTION_HOURS`, `PAWS_SUMMARY_RETENTION_DAYS`, `PAWS_ACTIVITY_DATABASE`, `PAWS_DATA_DIR`, `PAWS_EXCLUDED_PROCESSES`, `PAWS_SENSITIVE_TITLE_TERMS`, `PAWS_LOCAL_AI_ENABLED`, `PAWS_ACTIVITY_INSIGHTS_ENABLED`.
 
-### Phase 2 (Backup and change control)
-4. **Create `PROJECT_STATUS.md`** as the single authoritative status document (the current one is dated 2026-12-19 but should be the source of truth going forward).
-5. **Create a dedicated branch** for the standardization work.
+**Config mismatch:** `PAWS_LOCAL_AI_ENABLED` and `PAWS_ACTIVITY_INSIGHTS_ENABLED` are parsed in `config.py` and documented in `.env.example`, but `app.py` never passes them to `ActivityIntelligenceController` or `LocalAISettingsStore` (which reads only QSettings `HKCU\Software\PAWS AI\PAWS AI`).
 
-### Phase 3 (Directory standardization)
-6. **Consider src-based layout** — move `paws_ai/` to `src/paws_ai/` only if it can be done safely with import updates across all files and tests. Given the application's small size (~20 modules), a flat `paws_ai/` package is acceptable and simpler; a src-based layout is optional.
-7. **Consolidate `Sparkline`** into one file (`dashboard/charts.py` is the natural home since it's a chart component).
+### SQLite schema v2 (`%LOCALAPPDATA%\PAWS AI\activity.sqlite3`)
+- Mode: WAL, `PRAGMA user_version = 2`, new connection opened per method (`timeout=10.0`).
+- Tables:
+  - `activity_observations` (24 h retention; includes `ocr_text`, `ocr_confidence`, `activity_category`, `confidence`, `duration_seconds`, `is_idle`, `screen_changed`, `ocr_suppressed_sensitive`).
+  - `daily_summaries` (40 d retention; JSON `payload_json` without persisted productivity/session totals).
+  - `summary_jobs` (state machine: `pending` / `running` / `completed` / `failed` with `attempts` and `retry_after_utc`).
 
-### Phase 4 (Naming and coding standards)
-8. **Add type hints** to public interfaces (already largely present).
-9. **Add docstrings** to public APIs where missing.
-
-### Phase 5 (Test suite audit)
-10. **Reorganize tests** into `tests/unit/`, `tests/integration/`, `tests/e2e/` subdirectories.
-11. **Separate Ollama-dependent tests** from offline tests; mark them clearly.
-12. **Do not delete tests** merely to reduce count — only remove duplicates or obsolete tests with written justification.
-
-### Phase 6 (Dependency cleanup)
-13. **Remove `pandas`** from `requirements-monitoring.txt` (unused).
-14. **Add `pyproject.toml`** as central configuration.
-15. **Add `.env.example`** with placeholders only.
-
-### Phase 7 (Architectural boundaries)
-16. **Remove AI classification logic from `monitoring/pipeline.py`** — the pipeline hardcodes `model_name="qwen3:0.6b"` and duplicates provider logic outside the intelligence layer. Move AI classification entirely into `intelligence/` and have the pipeline emit observations only.
-17. **Keep business logic out of dashboard widgets** — verified: dashboard reads from `DashboardData` and `AnalyticsEngine`, no direct database queries in UI components.
-
-### Phase 8 (Logging and error handling)
-18. **Log inference failures** in `pipeline.py` at WARNING level instead of silent `pass`.
-19. **No sensitive OCR text in logs** — already satisfied; diagnostics log stage names and durations only.
-
-### Phase 9 (CI)
-20. **Expand `.github/workflows/ci.yml`** — add ruff linting, formatting check, type checking, offline unit tests, dependency vulnerability check. Do not require Ollama in CI.
-
-### Phase 10 (Documentation)
-21. **Write `README.md`** (exists, needs update post-migration), `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`.
-22. **Write `docs/architecture/SYSTEM_ARCHITECTURE.md`**, `docs/development/DEVELOPMENT_SETUP.md`, `docs/development/TEST_STRATEGY.md`, `docs/privacy/PRIVACY_MODEL.md`.
-
-### Phase 11 (Validation)
-23. **Run full offline test suite** after every migration.
-24. **Verify app startup and shutdown** after every migration.
-25. **Verify no regressions** in dashboard navigation, database compatibility, provider connectivity.
+### Live database aggregate stats (2026-12-20; zero OCR text or titles inspected)
+- File size: 90,112 bytes (+ `-wal` 0 B, `-shm` 32,768 B).
+- `activity_observations`: **38 rows** (`2026-12-17T16:31Z` to `2026-12-18T07:47Z`; 2 on 2026-12-17 totaling 73 s, 36 on 2026-12-18 totaling 2,585 s).
+- Categories: `coding` (13), `data_science` (2), `unknown` (23).
+- OCR: **26 rows non-null** (avg confidence `0.908`), **0 suppressed**, 26 `screen_changed=1`, 9 `is_idle=1`.
+- `daily_summaries`: **2 rows** — `2026-12-10` (13 obs, 6,411 s active, `local_aggregate_v1`, `ai_summary_status='disabled'`), `2026-12-17` (11 obs, 495 s active, `local_aggregate_v1`, `ai_summary_status='generated'`).
+- `summary_jobs`: both `2026-12-10` and `2026-12-17` marked `completed` (1 attempt, no error).
 
 ---
 
-## 11. Migration Risk Assessment
+## 5. Assets & License Audit
 
-| Risk | Likelihood | Impact | Mitigation |
-|---|---|---|---|
-| Import breakage from module moves | Medium | High | Update all imports incrementally; run import checks after each move |
-| Test breakage from test reorganization | Medium | Medium | Keep test names intact; only move files, update imports |
-| Data loss from database changes | Low | Critical | Do not modify `monitoring/database.py` schema; retention behavior unchanged |
-| Silent exception fix changes error behavior | Low | Low | Add logging; behavior (rule-based fallback) unchanged |
-| Git init on existing files | Low | Low | No history to lose; initialize fresh |
-
-**Go/no-go:** Safe to proceed with Phase 2 (git init, backup/change control) and Phase 3 (incremental module moves with import updates). No data-destructive operations planned.
+| Asset | Status |
+|---|---|
+| `assets/pet/cat.glb` (958 KB) | Production pet; CC0 1.0 cleared per `assets/pet/LICENSE.txt` |
+| `assets/monkey/monkey_idle.png` (862 B) | No license provenance (do not ship) |
+| `assets/pet_candidates/vuena-free-sample/` | CC0 1.0 sample archive (unused candidate) |
+| `assets/pet_candidates/gobkit-vol8/` | CC0 1.0 (unused candidate) |
+| `assets/pet_candidates/gobkit-vol6/` | Unverified (unused candidate) |
+| `assets/pet_candidates/*.zip` | Unverified archives (do not extract/ship without review) |
+| `assets/pet_candidates/production-backup/` | Backup preserved untouched |
+| `paws_ai/rendering/web/scene.bundle.js` | Bundles Three.js (MIT) — ensure notice ships |
 
 ---
 
-**Next step:** Present this audit to the user, then proceed with Phase 2 (git initialization, backup, branch creation) followed by incremental Phase 3/4 migrations.
+## 6. Findings on the Six Known Problems
+
+1. **Freezes when Enable Monitoring is clicked:** Confirmed primary root cause is **in-process PaddleOCR GIL starvation** on the `PawsActivityMonitor` thread (live probe measured up to **22,593 ms** single main-thread stall on a 1600×900 frame, 10 stalls >250 ms across 2 frames). Secondary causes: synchronous GUI-thread SQLite/analytics reads in `DashboardWindow._refresh_activity`, per-call `sqlite3.connect(timeout=10.0)` contention, and `QMessageBox` confirmation overlapping cold Paddle init.
+2. **Dashboard looks basic and unfinished:** `window.py` is a 2,644-line monolith combining inline "Liquid Glass" widgets with a second library in `components.py`, duplicating design tokens, monkey-patching `.set_value`/`.animate_entrance`, and leaving `workers.py` analytics/timeline workers mostly unused.
+3. **Productivity results not displayed reliably:** Three compounding bugs:
+   - Today's summary never exists (`WHERE local_date < today`), so Overview/Activity always show "No data yet".
+   - `AnalyticsEngine.get_today_analytics()` / `get_analytics_for_date()` return `None` without a `daily_summaries` row; `app.py` omits `analytics_engine` from `build_summary_with_optional_ai()`, and `SummaryPrompt.build()` hits the same Catch-22 before commit.
+   - `build_daily_summary()` does not store productivity/session metrics in `payload_json`, so values disappear once 24 h detail retention purges `activity_observations`.
+   - Category mismatch: `ActivityCategory` emits `"administration"`, while `engine.py` checks `"administrative"` (plus 6 categories never emitted).
+4. **Actual screenshot and OCR processing:** Verified working end-to-end both in live DB (26 non-null OCR rows, avg conf `0.908`) and live PaddleOCR 3.8.0 probe (conf `0.98–0.99`). However, sensitivity regex in `ocr.py` drops the entire frame's text on any single keyword hit (e.g., `"pin"`, `"otp"`, `"password"`), and real OCR/capture paths have zero unmocked automated tests.
+5. **AI provider architecture:** Only `LocalAIProvider` (Ollama loopback `127.0.0.1:11434`) exists — no abstraction layer, cloud providers, or OpenLLM/NVIDIA code. Ollama `0.33.3` is live with 6 models, and both `chat_json("qwen3:8b")` (17.89 s cold) and `LiveOllamaSummaryTests` (34.66 s) passed. However, live classification is silently blocked on this host because **0.78 GiB free RAM** fails `_has_memory_headroom()` (`model.size_bytes + 1 GiB`). Also, strict enum validation rejects non-enum LLM outputs (e.g., `"code_editor"`).
+6. **Embeddings and semantic memory:** Completely missing. Zero references to embeddings, vector stores, cosine similarity, or `/api/embeddings` exist in `paws_ai/`.
+
+---
+
+## 7. Test Suite, CI & Static Analysis Audit
+
+- **Test file count:** 19 files (`tests/unit/` 7, `tests/integration/` 11, `tests/e2e/` 1), 232 `def test_*` functions.
+- **Offline run (`pytest` inside sandbox):** `231 passed, 1 skipped` (17 subtests passed) in 72.00 s.
+- **Live Ollama run (`tests/integration/test_ai_summary.py`):** `9 passed` in 34.66 s → **232/232 Python tests pass** with Ollama reachable.
+- **CI gap:** `.github/workflows/ci.yml` filters `-m "not requires_ollama"`, but `LiveOllamaSummaryTests` does not carry `@pytest.mark.requires_ollama`.
+- **Test blind spot:** `tests/integration/test_monitoring.py` mocks `paddleocr` and `mss`, so real OCR latency, memory use, and GIL blocking are completely untested.
+- **JS renderer tests (`node --test paws_ai/rendering/test/*.test.js`):** `5/5 passed` in 293 ms.
+- **Ruff (`ruff check .`):** **32 errors** (`20 E501`, `6 UP042`, `2 SIM102`, `1 SIM117`, `1 UP047`, `1 C401`, `1 B905`) + deprecated top-level keys in `pyproject.toml`.
+- **MyPy (`mypy paws_ai`):** **80 errors across 15 files** (heavy concentration in `paws_ai/dashboard/window.py` from monkey-patched attributes and missing annotations).
+
+---
+
+## 8. Technical Debt & Risk Register
+
+| Risk / Debt | Severity | Impact |
+|---|---|---|
+| In-process PaddleOCR GIL starvation | **Critical** | Freezes Qt GUI, pet, WebEngine, and dashboard for up to 22.6 s per frame |
+| Broken today/historical analytics lifecycle | **Critical** | Dashboard displays "No data yet" today and erases historical productivity after 24 h |
+| Unwired env vars + RAM headroom silently disabling Ollama | **High** | 60% of real observations remain `unknown` without visible user explanation |
+| Synchronous DB queries on GUI thread + per-call SQLite connections | **High** | Secondary UI freezes up to 10 s under write contention |
+| Monolithic `window.py` + dual component systems + 80 MyPy errors | **Medium** | Blocks reliable UI polish and causes runtime/maintenance fragility |
+| Uncommitted repository reorganization + missing root `LICENSE` | **Medium** | Risk of losing work or unclear distribution rights |
+| Missing OCR/capture unmocked smoke tests + missing `requires_ollama` marker | **Medium** | Regressions in real monitoring/AI paths escape CI |
+| Overly broad OCR keyword suppression (`ocr.py`) | **Low–Medium** | Legitimate coding/docs screens containing words like `pin` or `password` lose all OCR context |
+| Plaintext OCR text stored in SQLite (24 h) | **Low–Medium** | Acceptable for local-first if disclosed; future embeddings must enforce same retention/deletion rules |
+| Missing `assets/monkey/monkey_idle.png` license | **Low (release blocker)** | Do not distribute unverified asset |

@@ -8,13 +8,18 @@ that the AI summary generator uses as context.
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from pathlib import Path
-from typing import Sequence
 
 from paws_ai.monitoring.database import ActivityStore
 from paws_ai.monitoring.models import ActivityObservation
+from paws_ai.taxonomy import (
+    classify_productivity as _taxonomy_classify_productivity,
+)
+from paws_ai.taxonomy import normalize_stored_category
+
+_MAX_PERSISTED_SWITCHES = 200
 
 
 @dataclass(frozen=True)
@@ -60,6 +65,15 @@ class DailyAnalytics:
     idle_periods: list[IdlePeriod]
     productivity_trend: float  # -1.0 to 1.0, rolling 7-day change
     distraction_score: float  # 0.0 to 1.0
+    peak_productive_hour: int | None = None
+    most_productive_category: str | None = None
+    context_switch_count: int | None = None
+
+    @property
+    def total_context_switches(self) -> int:
+        if self.context_switch_count is not None:
+            return self.context_switch_count
+        return len(self.context_switches)
 
 
 @dataclass(frozen=True)
@@ -73,44 +87,9 @@ class RollingHistory:
     peak_productive_hour: int | None  # 0-23
 
 
-# Productive category definitions - NOT hardcoded assumptions about apps
-# These are based on the ActivityCategory enum from intelligence/models.py
-_PRODUCTIVE_CATEGORIES = frozenset({
-    "coding",
-    "learning",
-    "data_science",
-    "research",
-    "job_search",
-    "analysis",
-    "writing",
-    "creative",
-})
-
-_UNPRODUCTIVE_CATEGORIES = frozenset({
-    "entertainment",
-    "browsing",
-})
-
-_NEUTRAL_CATEGORIES = frozenset({
-    "communication",
-    "administrative",
-    "data_entry",
-    "reading",
-})
-
-# All valid categories from the pipeline
-_ALL_CATEGORIES = _PRODUCTIVE_CATEGORIES | _UNPRODUCTIVE_CATEGORIES | _NEUTRAL_CATEGORIES | {"unclassified", "unknown"}
-
-
 def _classify_productivity(category: str) -> str:
     """Classify a category as productive, unproductive, or neutral."""
-    if category in _PRODUCTIVE_CATEGORIES:
-        return "productive"
-    if category in _UNPRODUCTIVE_CATEGORIES:
-        return "unproductive"
-    if category in _NEUTRAL_CATEGORIES:
-        return "neutral"
-    return "neutral"  # unclassified/unknown treated as neutral
+    return _taxonomy_classify_productivity(category)
 
 
 def _is_idle_observation(obs: ActivityObservation) -> bool:
@@ -143,6 +122,9 @@ def compute_daily_analytics(
             idle_periods=[],
             productivity_trend=0.0,
             distraction_score=0.0,
+            peak_productive_hour=None,
+            most_productive_category=None,
+            context_switch_count=0,
         )
 
     # Sort observations by time
@@ -153,8 +135,10 @@ def compute_daily_analytics(
     total_active = sum(o.duration_seconds for o in sorted_obs if not o.is_idle)
     total_idle = sum(o.duration_seconds for o in sorted_obs if o.is_idle)
 
-    # Category durations (active only)
+    # Category durations (active only), normalized via authoritative taxonomy
     category_durations: dict[str, float] = defaultdict(float)
+    productive_by_category: dict[str, float] = defaultdict(float)
+    productive_by_hour: dict[int, float] = defaultdict(float)
     productive_seconds = 0.0
     unproductive_seconds = 0.0
     neutral_seconds = 0.0
@@ -162,17 +146,30 @@ def compute_daily_analytics(
     for obs in sorted_obs:
         if obs.is_idle:
             continue
-        cat = obs.activity_category
+        cat = normalize_stored_category(obs.activity_category)
         dur = obs.duration_seconds
         category_durations[cat] += dur
 
         classification = _classify_productivity(cat)
         if classification == "productive":
             productive_seconds += dur
+            productive_by_category[cat] += dur
+            productive_by_hour[obs.observed_at.astimezone().hour] += dur
         elif classification == "unproductive":
             unproductive_seconds += dur
         else:
             neutral_seconds += dur
+
+    peak_productive_hour = (
+        max(productive_by_hour.items(), key=lambda x: x[1])[0]
+        if productive_by_hour
+        else None
+    )
+    most_productive_category = (
+        max(productive_by_category.items(), key=lambda x: x[1])[0]
+        if productive_by_category
+        else None
+    )
 
     # Work sessions: consecutive observations of same productive category
     work_sessions = _extract_work_sessions(sorted_obs)
@@ -207,6 +204,9 @@ def compute_daily_analytics(
         idle_periods=idle_periods,
         productivity_trend=productivity_trend,
         distraction_score=distraction_score,
+        peak_productive_hour=peak_productive_hour,
+        most_productive_category=most_productive_category,
+        context_switch_count=len(context_switches),
     )
 
 
@@ -234,7 +234,10 @@ def _extract_work_sessions(observations: Sequence[ActivityObservation]) -> list[
             current_session.append(obs)
         else:
             # Check if same category (allow continuation)
-            if current_session[-1].activity_category == obs.activity_category:
+            if (
+                normalize_stored_category(current_session[-1].activity_category)
+                == normalize_stored_category(obs.activity_category)
+            ):
                 current_session.append(obs)
             else:
                 # Category changed - end previous, start new
@@ -251,7 +254,7 @@ def _extract_work_sessions(observations: Sequence[ActivityObservation]) -> list[
 def _build_session(obs_list: list[ActivityObservation]) -> WorkSession:
     """Build a WorkSession from a list of observations."""
     return WorkSession(
-        category=obs_list[0].activity_category,
+        category=normalize_stored_category(obs_list[0].activity_category),
         started_at=obs_list[0].observed_at,
         ended_at=obs_list[-1].observed_at,
         duration_seconds=sum(o.duration_seconds for o in obs_list),
@@ -263,7 +266,6 @@ def _extract_context_switches(observations: Sequence[ActivityObservation]) -> li
     """Extract application context switches."""
     switches: list[ContextSwitch] = []
     prev_app: str | None = None
-    prev_was_productive = False
 
     for obs in observations:
         if obs.is_idle:
@@ -280,7 +282,6 @@ def _extract_context_switches(observations: Sequence[ActivityObservation]) -> li
                 was_productive=was_productive,
             ))
         prev_app = current_app
-        prev_was_productive = _classify_productivity(obs.activity_category) == "productive"
 
     return switches
 
@@ -339,7 +340,11 @@ def _compute_productivity_trend(
         return 0.0
 
     # Average of previous days
-    prev_ratios = [d.productive_seconds / d.total_active_seconds for d in recent if d.total_active_seconds > 0]
+    prev_ratios = [
+        d.productive_seconds / d.total_active_seconds
+        for d in recent
+        if d.total_active_seconds > 0
+    ]
     if not prev_ratios:
         return 0.0
 
@@ -370,20 +375,264 @@ def _compute_distraction_score(
     return max(0.0, min(1.0, score))
 
 
+def analytics_to_summary_dict(analytics: DailyAnalytics) -> dict[str, object]:
+    """Serialize ``DailyAnalytics`` into JSON-safe fields for ``daily_summaries``."""
+    return {
+        "total_monitored_seconds": round(analytics.total_monitored_seconds, 1),
+        "productive_seconds": round(analytics.productive_seconds, 1),
+        "unproductive_seconds": round(analytics.unproductive_seconds, 1),
+        "neutral_seconds": round(analytics.neutral_seconds, 1),
+        "work_sessions": [
+            {
+                "category": normalize_stored_category(ws.category),
+                "started_at": ws.started_at.isoformat(),
+                "ended_at": ws.ended_at.isoformat(),
+                "duration_seconds": round(ws.duration_seconds, 1),
+                "observation_count": ws.observation_count,
+            }
+            for ws in analytics.work_sessions
+        ],
+        "context_switch_count": analytics.total_context_switches,
+        "context_switches": [
+            {
+                "from_application": cs.from_application,
+                "to_application": cs.to_application,
+                "at_time": cs.at_time.isoformat(),
+                "was_productive": cs.was_productive,
+            }
+            for cs in analytics.context_switches[:_MAX_PERSISTED_SWITCHES]
+        ],
+        "idle_periods": [
+            {
+                "started_at": ip.started_at.isoformat(),
+                "ended_at": ip.ended_at.isoformat(),
+                "duration_seconds": round(ip.duration_seconds, 1),
+            }
+            for ip in analytics.idle_periods
+        ],
+        "productivity_trend": round(analytics.productivity_trend, 4),
+        "distraction_score": round(analytics.distraction_score, 4),
+        "peak_productive_hour": analytics.peak_productive_hour,
+        "most_productive_category": analytics.most_productive_category,
+    }
+
+
+def _safe_float(value: object, default: float = 0.0) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    return float(value)
+
+
+def _safe_int(value: object, default: int | None = None) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    return int(value)
+
+
+def analytics_from_summary_payload(
+    summary_date: date,
+    payload: Mapping[str, object],
+) -> DailyAnalytics:
+    """Reconstruct ``DailyAnalytics`` from a persisted ``daily_summaries`` payload.
+
+    Legacy summaries lacking explicit productivity totals derive them
+    deterministically from ``category_durations_seconds`` without dropping
+    unrecognized category names.
+    """
+    raw_categories = payload.get("category_durations_seconds", {})
+    category_durations: dict[str, float] = defaultdict(float)
+    if isinstance(raw_categories, Mapping):
+        for raw_cat, raw_dur in raw_categories.items():
+            dur = _safe_float(raw_dur, 0.0)
+            if dur < 0:
+                continue
+            category_durations[normalize_stored_category(str(raw_cat))] += dur
+
+    total_active = _safe_float(
+        payload.get("total_active_computer_usage_seconds"),
+        sum(category_durations.values()),
+    )
+    total_idle = _safe_float(payload.get("total_idle_seconds"), 0.0)
+    total_monitored = _safe_float(
+        payload.get("total_monitored_seconds"),
+        total_active + total_idle,
+    )
+
+    has_explicit_buckets = any(
+        key in payload
+        for key in ("productive_seconds", "unproductive_seconds", "neutral_seconds")
+    )
+    if has_explicit_buckets:
+        productive_seconds = _safe_float(payload.get("productive_seconds"), 0.0)
+        unproductive_seconds = _safe_float(payload.get("unproductive_seconds"), 0.0)
+        neutral_seconds = _safe_float(payload.get("neutral_seconds"), 0.0)
+    else:
+        productive_seconds = 0.0
+        unproductive_seconds = 0.0
+        neutral_seconds = 0.0
+        for cat, dur in category_durations.items():
+            bucket = _classify_productivity(cat)
+            if bucket == "productive":
+                productive_seconds += dur
+            elif bucket == "unproductive":
+                unproductive_seconds += dur
+            else:
+                neutral_seconds += dur
+
+    work_sessions: list[WorkSession] = []
+    raw_sessions = payload.get("work_sessions", [])
+    if isinstance(raw_sessions, list):
+        for item in raw_sessions:
+            if not isinstance(item, Mapping):
+                continue
+            try:
+                started = datetime.fromisoformat(str(item["started_at"]))
+                ended = datetime.fromisoformat(str(item["ended_at"]))
+                work_sessions.append(
+                    WorkSession(
+                        category=normalize_stored_category(str(item.get("category", "unknown"))),
+                        started_at=started,
+                        ended_at=ended,
+                        duration_seconds=_safe_float(item.get("duration_seconds"), 0.0),
+                        observation_count=_safe_int(item.get("observation_count"), 0) or 0,
+                    )
+                )
+            except (KeyError, ValueError, TypeError):
+                continue
+
+    context_switches: list[ContextSwitch] = []
+    raw_switches = payload.get("context_switches", [])
+    if isinstance(raw_switches, list):
+        for item in raw_switches:
+            if not isinstance(item, Mapping):
+                continue
+            try:
+                at_time = datetime.fromisoformat(str(item["at_time"]))
+                context_switches.append(
+                    ContextSwitch(
+                        from_application=str(item.get("from_application", "")),
+                        to_application=str(item.get("to_application", "")),
+                        at_time=at_time,
+                        was_productive=bool(item.get("was_productive", False)),
+                    )
+                )
+            except (KeyError, ValueError, TypeError):
+                continue
+
+    idle_periods: list[IdlePeriod] = []
+    raw_idle = payload.get("idle_periods", [])
+    if isinstance(raw_idle, list):
+        for item in raw_idle:
+            if not isinstance(item, Mapping):
+                continue
+            try:
+                started = datetime.fromisoformat(str(item["started_at"]))
+                ended = datetime.fromisoformat(str(item["ended_at"]))
+                idle_periods.append(
+                    IdlePeriod(
+                        started_at=started,
+                        ended_at=ended,
+                        duration_seconds=_safe_float(item.get("duration_seconds"), 0.0),
+                    )
+                )
+            except (KeyError, ValueError, TypeError):
+                continue
+
+    switch_count = _safe_int(payload.get("context_switch_count"), len(context_switches))
+    raw_most_productive = payload.get("most_productive_category")
+    if isinstance(raw_most_productive, str) and raw_most_productive.strip():
+        most_productive_category: str | None = normalize_stored_category(raw_most_productive)
+    else:
+        productive_cats = {
+            cat: dur
+            for cat, dur in category_durations.items()
+            if _classify_productivity(cat) == "productive" and dur > 0
+        }
+        most_productive_category = (
+            max(productive_cats.items(), key=lambda x: x[1])[0]
+            if productive_cats
+            else None
+        )
+
+    peak_hour_raw = _safe_int(payload.get("peak_productive_hour"), None)
+    peak_productive_hour = (
+        peak_hour_raw
+        if peak_hour_raw is not None and 0 <= peak_hour_raw <= 23
+        else None
+    )
+
+    if "distraction_score" in payload:
+        distraction_score = max(
+            0.0,
+            min(1.0, _safe_float(payload.get("distraction_score"), 0.0)),
+        )
+    else:
+        distraction_score = _compute_distraction_score(
+            unproductive_seconds,
+            total_active,
+            context_switches,
+        )
+
+    return DailyAnalytics(
+        summary_date=summary_date,
+        total_monitored_seconds=total_monitored,
+        total_active_seconds=total_active,
+        total_idle_seconds=total_idle,
+        productive_seconds=productive_seconds,
+        unproductive_seconds=unproductive_seconds,
+        neutral_seconds=neutral_seconds,
+        category_durations=dict(category_durations),
+        work_sessions=work_sessions,
+        context_switches=context_switches,
+        idle_periods=idle_periods,
+        productivity_trend=_safe_float(payload.get("productivity_trend"), 0.0),
+        distraction_score=distraction_score,
+        peak_productive_hour=peak_productive_hour,
+        most_productive_category=most_productive_category,
+        context_switch_count=switch_count,
+    )
+
+
+def _resolve_day_analytics(
+    store: ActivityStore,
+    summary_date: date,
+    previous_days: Sequence[DailyAnalytics] | None = None,
+) -> DailyAnalytics | None:
+    """Resolve analytics for a date without undercounting partially expired days.
+
+    If a committed daily summary exists and remaining raw observations have a
+    smaller total monitored duration than that summary (because 24 h retention
+    pruned earlier rows), return the complete persisted summary. Otherwise
+    compute fresh analytics from the live observations when present.
+    """
+    observations = store.observations_for_date(summary_date)
+    payload = store.get_summary(summary_date)
+    if payload is not None:
+        summary_analytics = analytics_from_summary_payload(summary_date, payload)
+        if observations:
+            obs_total = sum(o.duration_seconds for o in observations)
+            if obs_total + 1e-6 >= summary_analytics.total_monitored_seconds:
+                return compute_daily_analytics(summary_date, observations, previous_days)
+        return summary_analytics
+    if observations:
+        return compute_daily_analytics(summary_date, observations, previous_days)
+    return None
+
+
 def compute_rolling_history(
     store: ActivityStore,
     end_date: date,
     days_back: int = 40,
 ) -> RollingHistory:
-    """Compute rolling productivity history from the database."""
+    """Compute rolling productivity history from live observations and saved summaries."""
     daily_analytics: list[DailyAnalytics] = []
 
-    for i in range(days_back):
+    # Iterate oldest-to-newest so each day sees strictly prior days for trend math.
+    for i in range(days_back - 1, -1, -1):
         summary_date = end_date - timedelta(days=i)
-        if store.has_daily_summary(summary_date):
-            observations = store.observations_for_date(summary_date)
-            analytics = compute_daily_analytics(summary_date, observations, daily_analytics)
-            daily_analytics.append(analytics)
+        resolved = _resolve_day_analytics(store, summary_date, daily_analytics)
+        if resolved is not None:
+            daily_analytics.append(resolved)
 
     if not daily_analytics:
         return RollingHistory(
@@ -395,12 +644,13 @@ def compute_rolling_history(
             peak_productive_hour=None,
         )
 
-    # Reverse to chronological order
-    daily_analytics.reverse()
-
     # Compute averages
-    avg_productive = sum(d.productive_seconds for d in daily_analytics) / len(daily_analytics) / 3600
-    avg_active = sum(d.total_active_seconds for d in daily_analytics) / len(daily_analytics) / 3600
+    avg_productive = (
+        sum(d.productive_seconds for d in daily_analytics) / len(daily_analytics) / 3600
+    )
+    avg_active = (
+        sum(d.total_active_seconds for d in daily_analytics) / len(daily_analytics) / 3600
+    )
 
     # Most productive/distracting categories
     cat_productive: dict[str, float] = defaultdict(float)
@@ -458,9 +708,11 @@ def generate_analytics_report(
         f"Active: {format_duration(analytics.total_active_seconds)}",
         f"Idle: {format_duration(analytics.total_idle_seconds)}",
         "",
-        f"Productive: {format_duration(analytics.productive_seconds)} ({analytics.productive_seconds/max(1,analytics.total_active_seconds)*100:.1f}%)",
+        f"Productive: {format_duration(analytics.productive_seconds)} "
+        f"({analytics.productive_seconds / max(1, analytics.total_active_seconds) * 100:.1f}%)",
         f"Neutral: {format_duration(analytics.neutral_seconds)}",
-        f"Unproductive: {format_duration(analytics.unproductive_seconds)} ({analytics.unproductive_seconds/max(1,analytics.total_active_seconds)*100:.1f}%)",
+        f"Unproductive: {format_duration(analytics.unproductive_seconds)} "
+        f"({analytics.unproductive_seconds / max(1, analytics.total_active_seconds) * 100:.1f}%)",
         "",
         "Category Breakdown:",
     ]
@@ -468,14 +720,21 @@ def generate_analytics_report(
     for cat, dur in sorted(analytics.category_durations.items(), key=lambda x: -x[1]):
         pct = dur / max(1, analytics.total_active_seconds) * 100
         classification = _classify_productivity(cat)
-        marker = "✓" if classification == "productive" else "✗" if classification == "unproductive" else "·"
+        marker = (
+            "✓" if classification == "productive"
+            else "✗" if classification == "unproductive"
+            else "·"
+        )
         lines.append(f"  {marker} {cat}: {format_duration(dur)} ({pct:.1f}%)")
 
     if analytics.work_sessions:
         lines.append("")
         lines.append("Work Sessions:")
         for ws in analytics.work_sessions:
-            lines.append(f"  {ws.category}: {format_duration(ws.duration_seconds)} ({ws.observation_count} obs)")
+            lines.append(
+                f"  {ws.category}: {format_duration(ws.duration_seconds)} "
+                f"({ws.observation_count} obs)"
+            )
 
     if analytics.context_switches:
         lines.append("")
@@ -483,13 +742,19 @@ def generate_analytics_report(
         # Show top 5
         for cs in analytics.context_switches[:5]:
             marker = "→" if cs.was_productive else "↗"
-            lines.append(f"  {marker} {cs.from_application} → {cs.to_application} at {cs.at_time.strftime('%H:%M')}")
+            lines.append(
+                f"  {marker} {cs.from_application} \u2192 {cs.to_application} "
+                f"at {cs.at_time.strftime('%H:%M')}"
+            )
 
     if analytics.idle_periods:
         lines.append("")
         lines.append("Extended Idle Periods:")
         for ip in analytics.idle_periods:
-            lines.append(f"  {ip.started_at.strftime('%H:%M')} - {ip.ended_at.strftime('%H:%M')} ({format_duration(ip.duration_seconds)})")
+            lines.append(
+                f"  {ip.started_at.strftime('%H:%M')} \u2013 "
+                f"{ip.ended_at.strftime('%H:%M')} ({format_duration(ip.duration_seconds)})"
+            )
 
     lines.append("")
     lines.append(f"Productivity Trend (7-day): {analytics.productivity_trend:+.2f}")
@@ -526,21 +791,22 @@ class AnalyticsEngine:
         self._store = store
 
     def get_today_analytics(self, today: date) -> DailyAnalytics | None:
-        if not self._store.has_daily_summary(today):
-            return None
-        observations = self._store.observations_for_date(today)
-        rolling = self.get_rolling_history(today)
-        return compute_daily_analytics(today, observations, rolling.days)
+        return self.get_analytics_for_date(today)
 
     def get_rolling_history(self, end_date: date, days_back: int = 40) -> RollingHistory:
         return compute_rolling_history(self._store, end_date, days_back)
 
     def get_analytics_for_date(self, summary_date: date) -> DailyAnalytics | None:
-        if not self._store.has_daily_summary(summary_date):
-            return None
+        """Return complete analytics, preferring full summary over partial expiry."""
         observations = self._store.observations_for_date(summary_date)
-        rolling = self.get_rolling_history(summary_date)
-        return compute_daily_analytics(summary_date, observations, rolling.days)
+        previous_days: Sequence[DailyAnalytics] | None = None
+        if observations:
+            previous_days = compute_rolling_history(
+                self._store,
+                summary_date - timedelta(days=1),
+                days_back=40,
+            ).days
+        return _resolve_day_analytics(self._store, summary_date, previous_days)
 
     def get_recent_analytics(self, today: date, days: int = 14) -> list[DailyAnalytics]:
         result: list[DailyAnalytics] = []
@@ -551,7 +817,9 @@ class AnalyticsEngine:
             result.append(d)
         return result
 
-    def get_category_trend(self, today: date, category: str, days: int = 14) -> list[tuple[date, float]]:
+    def get_category_trend(
+        self, today: date, category: str, days: int = 14
+    ) -> list[tuple[date, float]]:
         """Get daily duration for a specific category over recent days."""
         result: list[tuple[date, float]] = []
         rolling = self.get_rolling_history(today)

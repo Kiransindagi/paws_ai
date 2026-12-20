@@ -52,3 +52,23 @@ class ActivityObservation:
             raise ValueError("OCR confidence must be between zero and one.")
         if not math.isfinite(self.duration_seconds) or self.duration_seconds < 0.0:
             raise ValueError("Activity duration cannot be negative.")
+
+
+@dataclass(frozen=True)
+class MonitoringHealth:
+    """Observable monitoring controller and OCR worker telemetry (no content)."""
+
+    state: str
+    enabled: bool
+    observation_count: int
+    ocr_worker_state: str = "stopped"
+    ocr_worker_pid: int | None = None
+    ocr_queue_depth: int = 0
+    ocr_dropped_frames: int = 0
+    ocr_timeout_count: int = 0
+    ocr_crash_count: int = 0
+    ocr_restart_count: int = 0
+    last_capture_ms: float = 0.0
+    last_ocr_ms: float = 0.0
+    last_db_write_ms: float = 0.0
+    last_error_category: str = "none"

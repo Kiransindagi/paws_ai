@@ -1,88 +1,172 @@
 # PAWS AI — Project Status
 
-**Date:** 2026-12-19
-**Location:** `E:\projects\PAWS AI`
-**Stack:** Python 3.12+, PySide6 (Qt), Qt WebEngine, Three.js, SQLite, PaddleOCR, local Ollama AI
-**Type:** Local-first Windows desktop AI companion (opt-in monitoring, off by default)
+**Audit date:** 2026-12-20  
+**Repository baseline:** branch `main`, single commit `49bf40f` (`Backup: initial repository state before standardization`) plus uncommitted changes from a prior standardization pass.  
+**Pre-audit backups preserved:** `docs/archive/pre-audit-2026-12-20/` and `assets/pet_candidates/production-backup/`.
+
+> This status reflects **only directly verified code, runtime probes, database aggregate stats, and tool output** from 2026-12-20. Earlier documentation contained inaccurate claims (for example, listing non-existent `paws_ai/pet/`, `paws_ai/platform/`, and `paws_ai/utils/logging.py` packages, and claiming the classification pipeline defaulted to `qwen3:0.6b`).
 
 ---
 
-## Architecture overview
+## 1. Executive Summary
 
-- `paws_ai/app.py` — QApplication entry point. Creates PetWidget, ActivityIntelligenceController, ActivityMonitoringController, DashboardWindow, PetTray, GlobalHotkeys. Wires signals between monitoring, intelligence, and pet.
-- `paws_ai/monitoring/service.py` — ActivityMonitoringController runs the pipeline in a daemon thread (start/stop/set_enabled/shutdown). Emits `monitoring_changed`, `activity_observed`, `observation_saved`, `error_occurred`.
-- `paws_ai/monitoring/pipeline.py` — ActivityPipeline.poll(): idle detection, foreground window detection, privacy exclusion, screen capture, screen-change detection, OCR, Ollama AI classification via `chat_json()` with `qwen3:0.6b`, observation generation. Privacy excludes windows before capture; OCR credential suppression. Falls back to rule-based classification on LocalAIError.
-- `paws_ai/monitoring/ocr.py` — OCRProcessor + PaddleOCRRecognizer. Credential pattern suppression (password, API key, JWT, GitHub token, sk- keys). Returns `OCRResult` with `suppressed_sensitive_content` flag.
-- `paws_ai/monitoring/models.py` — WindowContext, CapturedFrame, OCRResult, ActivityObservation dataclasses. Timezone-aware timestamps, confidence/ocr_confidence in [0,1], non-negative duration.
-- `paws_ai/monitoring/database.py` — ActivityStore: SQLite storage, schema version 2, 24h detail retention / 40-day summary retention. `build_daily_summary()` local aggregate helper.
-- `paws_ai/config.py` — Settings dataclass with `from_environment()`. Env vars for monitoring, local AI, activity insights, retention, database path, excluded processes, sensitive titles, hotkeys, movement, capture intervals, idle threshold.
-- `paws_ai/intelligence/provider.py` — LocalAIProvider: talks to Ollama only over fixed loopback `127.0.0.1:11434`. `check_runtime()`, `chat_json()` (POST /api/chat, format json, stream False, think False, keep_alive 30s, temperature 0.0, num_ctx 2048, num_predict 180), `cancel_current_request()`, `_request_json()`, `delete_model()`, `available_system_memory_bytes()`. `LocalAIError`, `InferenceCancelled`.
-- `paws_ai/intelligence/service.py` — ActivityIntelligenceController(QObject): rule-first classification and analysis outside Qt UI thread via daemon thread. Bounded queue (max 32), 600s cache, cooldown, cancellation on pause, memory headroom check (`model.size_bytes + 1GiB reserve <= available memory`). Signals: `runtime_status_changed`, `insights_updated`, `pet_event_requested`, `classification_completed`, `error_occurred`.
-- `paws_ai/intelligence/classifier.py` — ActivityClassifier: rule-first classification + model path. `model_input()`, `prompt_for_model()`, `from_model_response()`. Privacy: model sees only application, window_title, ocr_text (bounded to 4000/500/200 chars).
-- `paws_ai/intelligence/settings.py` — LocalAISettings: `local_ai_enabled=False`, model_name="qwen3:8b", inference_interval_seconds=60, confidence_threshold=0.7, ocr_classification_enabled=True, activity_insights_enabled=True.
-- `paws_ai/intelligence/settings_dialog.py` — LocalAISettingsDialog: QDialog for local AI preferences with Ollama runtime status display.
-- `paws_ai/intelligence/summary.py` — SummaryPrompt.build(), validate_recommendations(), build_summary_with_optional_ai(), build_local_summary(). Privacy-bounded: model never receives window titles, OCR text, or per-observation records.
-- `paws_ai/intelligence/analyzer.py` — ProductivityAnalyzer: conservative in-memory signals from classified observations. Generates PetEvents (PRODUCTIVITY_SESSION_STARTED/COMPLETED, LONG_WORKING_SESSION, BREAK_SUGGESTED, USER_INACTIVE).
-- `paws_ai/intelligence/models.py` — ActivityCategory, ClassificationSource, ProductivitySignal, ActivityClassification, ClassifiedObservation, ProductivityInsights, FocusPeriod dataclasses/enums.
-- `paws_ai/dashboard/data.py` — DashboardData: reads ActivityStore, returns DashboardSnapshot. DaySnapshot with active/idle/category seconds, ai_status, recommendations, model_name, productive/unproductive/neutral seconds, work_sessions, context_switch_count, idle_periods, productivity_trend, distraction_score.
-- `paws_ai/dashboard/window.py` — DashboardWindow(QMainWindow): Liquid Glass aesthetic, six sections (Overview, Activity, AI Insights, Memory, Pet Studio, Privacy), DashboardWorkerManager for background QThreadPool operations.
-- `paws_ai/analytics/engine.py` — AnalyticsEngine: compute_daily_analytics(), compute_rolling_history(). DailyAnalytics, WorkSession, ContextSwitch, IdlePeriod, RollingHistory dataclasses. Productive/unproductive/neutral category classification, 7-day trend, distraction score.
-- `paws_ai/tray.py` — PetTray with QSystemTrayIcon menu.
-- `paws_ai/hotkeys.py` — GlobalHotkeys via pynput for Ctrl+Alt+P (toggle pet) and Ctrl+Alt+Q (quit).
-- `paws_ai/pet/` — pet widget (not fully read this session).
+PAWS AI is a single-process Python 3.12 / PySide6 Windows desktop companion combining a Three.js 3D pet (`cat.glb`), opt-in screen monitoring (Win32 + MSS + OpenCV + PaddleOCR), rule-first activity classification with optional local Ollama inference, SQLite persistence with retention, analytics, and a 6-page dashboard.
 
-## What is working
+The codebase now passes **260 offline Python tests (2 skipped, 0 failed)** plus **both live integration suites** (`test_ai_summary.py` **`9/9`**, `test_ocr_live.py` **`1/1`**), **5/5 JS renderer tests**, and **real application startup/shutdown (`rc=0`)**.
 
-- Rule-based activity classification (`coding`, `writing`, `reading`, `browsing`, `administrative`, `communication`, `data_entry`, `analysis`, `creative`, `entertainment`, `unclassified`) plus productivity signals (`productive`, `neutral`, `potential_distraction`, `inactive`, `unknown`).
-- Activity pipeline end-to-end structure: capture → OCR → classification → store → signals.
-- SQLite storage with schema versioning, WAL mode, retention (24h details / 40-day summaries), summary jobs with retry/failed states, explicit day/all-data deletion.
-- Dashboard data layer (DashboardData → DashboardSnapshot) and analytics engine (daily + rolling history, trend, distraction score).
-- Privacy controls: window-title exclusion before capture, OCR credential suppression, model receives only bounded application/window_title/ocr_text (no screenshots, no per-observation records to summary model).
-- Local-only AI: provider hits `127.0.0.1:11434` only; memory preflight requires `model.size_bytes + 1GiB <= available memory`; no model downloading; no cloud provider code exists.
-- Hotkeys (Ctrl+Alt+P toggle pet, Ctrl+Alt+Q quit), tray menu, settings dialog.
-- Test suite: **232 tests passed** (previously 185 with 1 skipped — Ollama now available so the Ollama tests ran). Fixed: missing `Sparkline` export in `charts.py` (broke `test_dashboard_phase1`/`test_dashboard_window`), missing public `value_label` on `MetricCard`/`StatusIndicator`/`InsightPanel` (broke overview tests), sidebar item names now plain (broke sections-order test), added missing `assets/monkey/monkey_idle.png` test asset.
+**Day 1 complete (2026-12-20):**
+- **Part 2:** Isolated PaddleOCR in a Windows `spawn` subprocess (`paws_ai/monitoring/ocr_worker.py`, max Qt stall cut from **22,593 ms → 34.2 ms**, **0 stalls > 250 ms**, `61.6×` smaller `1280×720` PNG IPC), moved dashboard reads onto `QThreadPool`, added `MonitoringHealth`, and tuned SQLite WAL.
+- **Part 3:** Created authoritative `paws_ai/taxonomy.py`, fixed live today analytics (`source="live"`), persisted full analytics inside `daily_summaries`, wired `analytics_engine` + env-var precedence (`PAWS_LOCAL_AI_ENABLED`, `PAWS_ACTIVITY_INSIGHTS_ENABLED`, `PAWS_LOCAL_AI_MODEL`) into summary/intelligence controllers, added `InferenceStatus`, connected throttled live dashboard refresh, and added a collapsed diagnostics accordion on the Privacy page.
+- **Part 4:** Validated full 11-stage E2E workflow, real Win32 capture (`1920×1080`), worker lifecycle/shutdown, real data quality (`38` live DB rows), semantic memory design review, and Day 2 roadmap. **Fixed one partial-retention-expiry bug** discovered during live DB inspection (`2026-12-17` now returns its full **`494.8 s` active / `247.3 s` productive** summary instead of `73.3 s` remaining observations).
 
-## What is broken / not tested / incomplete
+See [docs/development/DAY1_HANDOFF.md](docs/development/DAY1_HANDOFF.md) and [docs/architecture/TECHNICAL_DEBT.md](docs/architecture/TECHNICAL_DEBT.md).
 
-| Item | Status | Details |
-|------|--------|---------|
-| Ollama runtime | Running (verified) | Ollama serve started (PID 32744), port 11434 listening. Models available: qwen3:0.6b, qwen3:8b, gemma4:latest, qwen2.5-coder:7b, qwen3:14b, qwen3-coder:30b. |
-| Real Ollama inference | TESTED | `qwen3:0.6b` via `chat_json` returned valid structured JSON in ~4.4s (category: coding, confidence: high, source: classification). Memory headroom (~0.8-2.8GB free) still below conservative 6.23GB requirement for qwen3:8b on RTX 3050 4GB VRAM. |
-| PySide6 / pywin32 | Not installed | Causes app runtime failures in system Python; venv Python works. |
-| OpenLLM provider | Not implemented | No code exists for OpenLLM. Only Ollama LocalAIProvider is present. |
-| NVIDIA provider | Not implemented | No code exists. NVIDIA Share/Web Helper processes running but they are NOT AI providers. Whether NVIDIA AI is cloud or local is undetermined — must be established before any use. |
-| GUI freezing | Not fixed | Core problem: AI inference runs off UI thread via daemon thread, but GUI responsiveness during inference not verified. |
-| Background OCR/inference | Partially done | Runs in daemon thread, but real-world behavior not validated. |
-| Dashboard analytics | Data layer exists | DashboardWindow not validated end-to-end; visual quality (Liquid Glass) not tested. |
-| Privacy controls | Code exists | Not validated against real data flow; no user-consent gate for cloud (no cloud providers exist, so N/A today). |
-| Shutdown/recovery | Code exists | shutdown() methods present; not validated end-to-end. |
-| Git repo | None | Project is not a git repository; no .git dir. State tracked via file inspection only. |
-| LICENSE | Missing | No LICENSE file present. |
-| Asset licenses | Gap | monkey.glb / monkey_idle.png have no license provenance (do not ship). cat.glb is CC0 cleared. |
+**Remaining items (Day 2 scope):**
 
-## AI provider configuration
+1. **Dashboard consolidation & redesign** — `DashboardWindow` (`window.py`, 2,822 lines) mixes two competing component libraries and holds 63 of 120+ MyPy errors.
+2. **Real classification quality (`23/38` `unknown` in live DB)** — expand rule tables, evaluate `qwen3:0.6b` as default lightweight model, and handle low free RAM (`0.78–2.90 GiB` observed).
+3. **Warm CPU OCR latency (~42.7 s on `1280×720`)** — non-blocking in subprocess; candidate for mobile model/ROI/GPU acceleration.
+4. **Opt-in semantic memory (SQLite + NumPy cosine similarity)** — designed in `SYSTEM_ARCHITECTURE.md §11`; no vector DB needed.
+5. **AI provider protocol abstraction, Ruff (45 errors) / MyPy (120+ errors) cleanup, `LICENSE` file, and clean git baseline.**
 
-- **Only provider implemented:** `LocalAIProvider` → Ollama at `127.0.0.1:11434` (fixed loopback, no other endpoints).
-- **Default model:** `qwen3:8b` (LocalAISettings). Pipeline classification uses `qwen3:0.6b` via `chat_json()` with `model_name` parameter.
-- **Enabled by default?** `local_ai_enabled=False` (opt-in). `PAWS_LOCAL_AI_ENABLED` env var.
-- **Memory preflight:** `model.size_bytes + 1GiB reserve <= available_system_memory_bytes()`.
-- **Authentication:** none (local loopback only). No API keys stored or transmitted.
-- **OpenLLM:** not configured, no code, no env vars.
-- **NVIDIA:** no provider code, no configuration. NVIDIA Share/Web Helper processes detected but not AI providers. Cloud-vs-local determination pending.
+---
 
-## Security requirements (preserved verbatim)
+## Day 2 / Part 1 Audit Completed (2026-12-20, Read-Only)
 
-1. Never print/expose API keys.
-2. Never hardcode credentials.
-3. Do not overwrite existing env vars.
-4. Do not send private OCR/screenshot data to cloud providers without explicit consent.
-5. Determine whether NVIDIA provider is cloud-based or local before using it.
-6. Preserve local-only privacy settings.
+Zero source, test, config, or DB files modified. Completed architecture & planning docs:
+- [docs/architecture/DAY2_ARCHITECTURE_PLAN.md](docs/architecture/DAY2_ARCHITECTURE_PLAN.md) — adapted `src/paws_ai/` layout, 49-module migration map, asset/packaging risks, phased roadmap.
+- [docs/architecture/REPOSITORY_CLEANUP_REPORT.md](docs/architecture/REPOSITORY_CLEANUP_REPORT.md) — full inventory, unused/duplicate audit, archive/keep lists, engineering standards review.
+- [docs/architecture/AI_PROVIDER_DESIGN.md](docs/architecture/AI_PROVIDER_DESIGN.md) — universal `AIProvider` Protocol (cloud + local), capability negotiation, 4 GB–32 GB+ resource strategy, Win32 DPAPI credentials, privacy & cloud-consent design.
 
-## Next priorities (in order)
+**Recommended Day 2 Part 2:** Commit Day 1 baseline, add `LICENSE` and `core/paths.py`, execute `src/paws_ai/` layout migration + `pyproject.toml` packaging fixes, and re-verify all tests before adding `AIProviderManager`.
 
-1. **Create PROJECT_STATUS.md** — document current state (this file).
-2. **AI provider audit (Phase 2):** Confirm OpenLLM and NVIDIA provider status. Only Ollama exists. Determine if any NVIDIA AI capability is cloud or local before considering use. No new provider code without explicit authorization.
-3. **Verify Ollama connectivity & test real inference:** Start Ollama, confirm `127.0.0.1:11434` responds, run `chat_json` with `qwen3:0.6b`, validate end-to-end pipeline with real model (respecting memory headroom).
-4. **Phase 3 fixes:** GUI freezing during inference, background OCR/inference validation, dashboard analytics end-to-end, visual quality, privacy controls validation, shutdown/recovery validation.
-5. **Phase 4 validation:** Run test suite after each change, validate real app end-to-end.
+---
+
+## 2. Actual Architecture (As Built)
+
+Single Python 3.12 process (`python -m paws_ai` → `paws_ai/__main__.py` → `paws_ai.app.main`) with:
+
+- **Top-level (`paws_ai/`):** `app.py` (composition root), `config.py` (`PAWS_*` env vars), `tray.py`, `hotkeys.py`, `pet_widget.py`, `behavior.py`, `pet_events.py`, `pet_preferences.py`, `pet_preferences_store.py`, `retention_settings.py`, `settings_dialog.py`.
+- **Rendering (`paws_ai/rendering/`):** `renderer.py` (`PetModelView` using `QWebEngineView` + loopback HTTP server) + Three.js bundle (`web/scene.js` → `web/scene.bundle.js` via esbuild) loading `assets/pet/cat.glb`.
+- **Monitoring (`paws_ai/monitoring/`):** `service.py` (`ActivityMonitoringController` + `status_changed` signal), `pipeline.py` (`ActivityPipeline`), `windows.py`, `idle.py`, `capture.py` (MSS, RAM-only), `vision.py` (OpenCV change diff), `ocr_worker.py` (dedicated `spawn` OCR subprocess with `1280×720` in-RAM PNG preprocessing, bounded queues, crash/timeout recovery, orphan prevention), `ocr.py` (`OCRProcessor` + legacy `PaddleOCRRecognizer` + sensitive regex suppression), `exclusions.py`, `scheduler.py`, `database.py` (SQLite WAL, schema v2, `busy_timeout=5000`, `synchronous=NORMAL`, read-only `_connect(write=False)`), `retention.py`, `diagnostics.py`, `models.py` (`MonitoringHealth`).
+- **Intelligence (`paws_ai/intelligence/`):** `service.py` (`ActivityIntelligenceController`), `classifier.py`, `provider.py` (`LocalAIProvider` → `127.0.0.1:11434` only), `analyzer.py`, `summary.py`, `settings.py`, `settings_store.py`, `settings_dialog.py`, `models.py`.
+- **Analytics (`paws_ai/analytics/`):** `engine.py` (`AnalyticsEngine`, `compute_daily_analytics`, `compute_rolling_history`).
+- **Dashboard (`paws_ai/dashboard/`):** `window.py` (2,644 lines / 103 KB), `components.py`, `charts.py`, `data.py`, `workers.py`.
+
+See [docs/architecture/SYSTEM_ARCHITECTURE.md](docs/architecture/SYSTEM_ARCHITECTURE.md) for diagrams and threading details, and [docs/architecture/REPOSITORY_AUDIT.md](docs/architecture/REPOSITORY_AUDIT.md) for the full module/config/dependency audit.
+
+---
+
+## 3. Data Flow Status Matrix
+
+| Pipeline Link | Status | Verified Evidence |
+|---|---|---|
+| Screen capture → Change detection | **Working** | Live DB has 26 rows with `screen_changed=1` from 2026-12-17/18 |
+| Change detection → OCR | **Working (subprocess-isolated)** | Part 2 moved PaddleOCR 3.8.0 into a `spawn` subprocess (`PawsOCRWorker`) with `1280×720` in-RAM PNG downscaling (`61.6×` smaller IPC). Live `1600×900` benchmark: 22/22 lines, conf **0.995**, cold `54.47 s`, warm `42.69 s`, **max Qt stall `34.2 ms`, `0` stalls > 250 ms** (down from `22,593 ms` / `10` stalls). |
+| OCR → Privacy filter | **Working (aggressive)** | Regex drops **all** OCR text for a frame on any single keyword match (`password`, `pin`, `otp`, etc.); unit-tested; 0 suppressed rows in current live DB |
+| Privacy filter → Rule classification | **Working** | DB has `coding` (13), `data_science` (2), `unknown` (23) |
+| Rule fallback → Ollama classification | **Wired / blocked on host** | `LocalAIProvider.chat_json("qwen3:8b", ...)` works live (17.89 s cold), but 0.78 GiB free RAM fails `_has_memory_headroom()` |
+| Classification → SQLite | **Working** | Schema v2 `activity_observations` updated via `update_classification()` |
+| Database → Daily summaries | **Working (persists analytics)** | Part 3 persists `productive_seconds`, `unproductive_seconds`, `neutral_seconds`, `work_sessions`, `context_switch_count`, `context_switches`, `idle_periods`, `productivity_trend`, `distraction_score`, `peak_productive_hour`, and `most_productive_category` in `payload_json`. |
+| Daily summary → Ollama recommendations | **Working (verified live)** | `app.py` now wires `analytics_engine` + env-resolved settings into `build_summary_with_optional_ai()`; `SummaryPrompt.build()` receives pre-commit `analytics` directly. `LiveOllamaSummaryTests` passed (`9/9` in `35.36 s`). |
+| SQLite → Analytics engine | **Working (live + historical)** | Part 3 decoupled `AnalyticsEngine` from `daily_summaries`: prefers live observations when present, falls back to persisted/derived summaries after 24 h purge, returns `None` for empty days, and uses `paws_ai/taxonomy.py`. |
+| Analytics → Dashboard | **Working (async + live refresh)** | Part 3 connected `observation_saved` and `classification_completed` to throttled (500 ms) `QThreadPool` refresh, displays live today data (`source="live"`), shows `InferenceStatus`, and adds a collapsed `System & Monitoring Diagnostics` accordion on the Privacy page. |
+| Contextual memory / embeddings | **Missing** | Zero embedding, vector store, cosine similarity, or `/api/embeddings` code in `paws_ai/` |
+| Intelligence → 3D Desktop Pet | **Wired (unit-tested)** | `pet_event_requested` → `PetWidget.dispatch_pet_event`; pet renders `cat.glb` via Three.js/WebEngine |
+
+---
+
+## 4. Working vs. Broken vs. Missing Features
+
+### Working
+- 3D pet widget with Three.js / WebGL rendering (`assets/pet/cat.glb`, CC0 1.0 cleared), behavior state machine, tray menu, and global hotkeys (`<ctrl>+<alt>+p` / `<ctrl>+<alt>+q`).
+- Opt-in monitoring lifecycle, Win32 foreground window & idle detection, pre-capture exclusion policy, MSS RAM-only capture, OpenCV change detection, adaptive capture scheduler.
+- Real PaddleOCR 3.8.0 inference on cached `PP-OCRv6_medium_det` / `PP-OCRv6_medium_rec` models.
+- SQLite v2 persistence (WAL mode), retention manager with retry/failed job states, explicit day/all-data deletion.
+- Rule-based activity classification and strict Ollama JSON validation (`LocalAIProvider` loopback-only).
+- Live Ollama `0.33.3` connectivity and schema-valid daily summary recommendation generation.
+- QSettings persistence for pet, local AI, and retention preferences.
+
+### Broken or Degraded
+- **GUI freezing when monitoring is enabled** (PaddleOCR GIL starvation up to 22.6 s per stall + secondary GUI-thread DB reads).
+- **Dashboard never displays today's productivity** (`daily_summaries` only generated for `local_date < today`, and `AnalyticsEngine` refuses to compute without a summary).
+- **Historical productivity erases after 24 h** (`build_daily_summary()` omits analytics fields from `payload_json`).
+- **Summary-time analytics never sent to AI** (`app.py:88-91` omits `analytics_engine`; `SummaryPrompt.build()` queries `get_analytics_for_date()` before commit).
+- **Category taxonomy drift** (`ActivityCategory.ADMINISTRATION` = `"administration"` vs `engine.py`'s `"administrative"`, plus 6 unemitted categories in `engine.py`).
+- **Env vars silently ignored**: `PAWS_LOCAL_AI_ENABLED` and `PAWS_ACTIVITY_INSIGHTS_ENABLED` are parsed in `config.py` / listed in `.env.example`, but `app.py` only reads QSettings via `LocalAISettingsStore`.
+- **Dashboard UI architecture**: 2,644-line monolith combining two component systems, monkey-patched methods, unused background workers, and no live refresh timer.
+- **Strict AI category validation**: valid-looking LLM outputs like `"code_editor"` are rejected unless matching `ActivityCategory` enum values, dropping back to rules (observed in live probe).
+- **Static checks failing**: 32 Ruff errors (plus deprecated `pyproject.toml` lint keys) and 80 MyPy errors across 15 files.
+
+### Missing
+- Subprocess/worker-process isolation for OCR inference.
+- Embeddings, vector storage, similarity search, and contextual memory (Dashboard "Memory" page only lists/deletes summaries).
+- Provider abstraction layer (no cloud providers, no API key handling, no OpenLLM/NVIDIA integration).
+- Real-time/incremental today aggregation and dashboard live updates (`observation_saved` / `classification_completed`).
+- Root `LICENSE` file (despite `license = {text = "MIT"}` in `pyproject.toml`).
+- `CLAUDE.md` project instructions file.
+- Asset provenance for `assets/monkey/monkey_idle.png` (do not ship).
+
+---
+
+## 5. Known Problem Investigation Summary
+
+### GUI Freezing Repair (Part 2 — Verified 2026-12-20)
+Root cause: in-process PaddleOCR held the CPython GIL on `PawsActivityMonitor` (up to **22,593 ms** single stall on `1600×900`), compounded by synchronous `timeline()` and `get_analytics_for_date()` calls inside `DashboardWindow._refresh_activity()` and `_refresh_ai()`.
+
+**Verified Before vs. After (`1600×900` synthetic code frame, PaddleOCR 3.8.0):**
+
+| Metric | Before (In-Process Thread) | After (`spawn` Subprocess + `1280×720` PNG) |
+|---|---|---|
+| Max single GUI / main-thread stall | **22,593 ms** | **34.2 ms** (~660× lower) |
+| Stalls > 250 ms (2 frames) | **10** | **0** |
+| Cold OCR time | ~56.6 s | 54.47 s |
+| Warm OCR time | ~51.4 s | 42.69 s (~17% faster) |
+| Mean OCR confidence | ~0.99 | **0.995** (22/22 lines) |
+| IPC frame payload | 5,760,000 B (raw BGRA) | 93,466 B (`61.6×` smaller) |
+| GUI-thread DB reads on `_on_monitoring_changed()` | 3 (`timeline` + 2× `analytics`) | **0** |
+
+### AI Provider Status
+- **Single provider:** `LocalAIProvider` (`paws_ai/intelligence/provider.py`), hardcoded to `http://127.0.0.1:11434`.
+- **Ollama runtime (verified 2026-12-20):** v`0.33.3` running with 6 models: `qwen3:0.6b` (522 MB), `qwen3:8b` (5.2 GB), `gemma4:latest` (9.6 GB), `qwen2.5-coder:7b` (4.7 GB), `qwen3:14b` (9.3 GB), `qwen3-coder:30b` (18 GB).
+- **Defaults:** `local_ai_enabled=False`, `model_name="qwen3:8b"`, 60 s inference interval, 0.7 confidence threshold (stored in QSettings).
+- **Live probes:** `chat_json("qwen3:8b", ...)` returned valid JSON in 17.89 s cold (returned `"code_editor"`, not a valid `ActivityCategory`). `LiveOllamaSummaryTests` passed in 34.66 s.
+- **Host RAM blocker:** `available_system_memory_bytes()` returned **0.78 GiB** free, failing `_has_memory_headroom()` (`model.size_bytes + 1 GiB`).
+
+---
+
+## 6. Verification & Quality Status (2026-12-20)
+
+| Check | Result | Notes |
+|---|---|---|
+| Python tests (offline/sandbox, final Day 1) | **260 passed, 2 skipped, 0 failed** (17 subtests) | Skips (`LiveOllamaSummaryTests`, `LiveSubprocessPaddleOCRTests`) are NOT counted as passes |
+| Live Ollama integration (`tests/integration/test_ai_summary.py`) | **9 passed** in 33.39 s | Verified against live Ollama 0.33.3 (free RAM `2.90 GiB` during check) |
+| Live PaddleOCR subprocess test (`test_ocr_live.py`, Part 2) | **1 passed** in 126.96 s | `max_qt_gap_ms=34.2`, `stalls_over_250ms=0`, `conf=0.995` |
+| Live DB read-only validation (`%LOCALAPPDATA%\PAWS AI\activity.sqlite3`) | **Verified** | `2026-12-10`: `6,214.2 s` prod; `2026-12-17`: `247.3 s` prod (partial-expiry fix); `2026-12-18`: `1,174.1 s` live prod; `2026-12-20`: `None` |
+| Real app startup & shutdown (`paws_ai.app.main()`) | **`rc=0`** in 2.40 s | `sqlite_initialize`, `retention_recovery`, `worker_shutdown`, `db_exists=True` (`QTWEBENGINE_DISABLE_SANDBOX=1`, offscreen) |
+| JS renderer tests (`node --test`) | **5 passed** in 224 ms | Animation controller + camera framing |
+| Ruff (`ruff check .`) | **45 errors** | `32 E501`, `6 UP042`, `2 SIM102`, `1 SIM117`, `1 UP047`, `1 C401`, `1 F401`, `1 B905` + deprecated `pyproject.toml` keys |
+| MyPy (`mypy paws_ai`) | **120+ errors** in 20 files | `window.py` (63), `charts.py` (10), `renderer.py` (8), others (see `TECHNICAL_DEBT.md`) |
+| Live SQLite DB (`%LOCALAPPDATA%\PAWS AI\activity.sqlite3`) | 90 KB, WAL, schema v2 | 38 obs (2026-12-17/18), 26 with OCR (avg conf 0.908), 0 suppressed, 23 `unknown`, 13 `coding`, 2 `data_science`, 2 completed summaries |
+
+---
+
+## 7. Highest-Priority Risks
+
+1. **Unusable desktop responsiveness under real OCR** — 22.6 s GIL freezes make monitoring appear hung.
+2. **Broken core value proposition (blank today view & vanishing historical analytics)** — users see "No data yet" even while monitored.
+3. **Silent AI inactivity** — memory gate + ignored env vars + strict enum rejection leave 60% of real observations `unknown` (23/38).
+4. **Test blind spot** — all OCR/capture tests mock `paddleocr` and `mss`, so real CPU/GIL/UI stalls never fail CI.
+5. **Uncommitted repo state** — large pending refactor (22 modified tracked files, 17 deleted root tests replaced by 19 untracked tests) sits uncommitted on top of `49bf40f`.
+
+---
+
+## 8. Recommended Implementation Order (Part 2 Roadmap)
+
+1. **Stabilize git baseline:** commit or snapshot the current reorganized working tree before making code edits.
+2. **Isolate OCR in a worker subprocess** (e.g., `multiprocessing` / persistent helper process with bounded frame resizing & queue backpressure) and add a non-mocked responsiveness test / timeout budget.
+3. **Fix the analytics & summary pipeline:** allow live analytics for today without a `daily_summaries` row; persist productivity/session/distraction metrics inside `daily_summaries.payload_json`; pass `analytics_engine` into summary generation (computing from observations directly); unify `ActivityCategory` taxonomy across classifier and analytics.
+4. **Wire dashboard async + live updates:** move `_refresh_activity` DB calls onto `workers.py`, add throttled live refresh on `observation_saved` / `classification_completed`, and remove synchronous SQLite reads from the GUI thread.
+5. **Refactor & polish the dashboard:** consolidate the two component systems (`window.py` vs `components.py`), remove monkey-patching, clear MyPy/Ruff errors, and upgrade visual quality.
+6. **Clarify AI provider & config architecture:** reconcile `PAWS_*` env vars with QSettings, add an explicit provider interface (Ollama default + optional local/cloud adapter), harden classification prompting/mapping so valid model outputs map cleanly to `ActivityCategory`, and surface clear UI feedback when memory headroom skips inference.
+7. **Design contextual memory & embeddings:** only after pipeline/analytics are reliable — select a local embedding model (e.g., via Ollama `/api/embeddings`) and add opt-in semantic storage with strict retention/privacy controls.

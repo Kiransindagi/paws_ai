@@ -4,15 +4,15 @@ import logging
 import sys
 import threading
 import time
+from collections.abc import Callable
 from datetime import datetime, timedelta
-from typing import Callable
 
 from PySide6.QtCore import QObject, Signal
 
 from paws_ai.config import Settings
 from paws_ai.monitoring.database import ActivityStore, build_daily_summary
 from paws_ai.monitoring.diagnostics import log_monitor_stage
-from paws_ai.monitoring.models import ActivityObservation
+from paws_ai.monitoring.models import ActivityObservation, MonitoringHealth
 from paws_ai.monitoring.pipeline import ActivityPipeline
 from paws_ai.monitoring.retention import RetentionManager, SummaryGenerator
 
@@ -25,23 +25,18 @@ def create_default_pipeline(settings: Settings) -> ActivityPipeline:
     from paws_ai.monitoring.capture import MSSScreenCapture
     from paws_ai.monitoring.exclusions import ExclusionPolicy
     from paws_ai.monitoring.idle import WindowsIdleDetector
-    from paws_ai.monitoring.ocr import OCRProcessor, PaddleOCRRecognizer
+    from paws_ai.monitoring.ocr import OCRProcessor
+    from paws_ai.monitoring.ocr_worker import SubprocessOCRRecognizer
     from paws_ai.monitoring.scheduler import CaptureScheduler
     from paws_ai.monitoring.vision import OpenCVScreenChangeDetector
     from paws_ai.monitoring.windows import WindowsForegroundWindowProvider
-    from paws_ai.intelligence.provider import LocalAIProvider
-
-    ai_provider = LocalAIProvider(
-        availability_timeout_seconds=2.0,
-        inference_timeout_seconds=45.0,
-    ) if settings.local_ai_enabled and settings.activity_insights_enabled else None
 
     return ActivityPipeline(
         window_provider=WindowsForegroundWindowProvider(),
         idle_detector=WindowsIdleDetector(),
         capture=MSSScreenCapture(),
         change_detector=OpenCVScreenChangeDetector(),
-        ocr=OCRProcessor(PaddleOCRRecognizer()),
+        ocr=OCRProcessor(SubprocessOCRRecognizer()),
         exclusion_policy=ExclusionPolicy(
             settings.excluded_processes,
             settings.sensitive_title_terms,
@@ -52,7 +47,6 @@ def create_default_pipeline(settings: Settings) -> ActivityPipeline:
             settings.idle_interval_seconds,
         ),
         idle_threshold_seconds=settings.idle_threshold_seconds,
-        ai_provider=ai_provider,
     )
 
 
@@ -60,6 +54,7 @@ class ActivityMonitoringController(QObject):
     """Expose pause/resume and activity events while keeping work off the UI thread."""
 
     monitoring_changed = Signal(bool)
+    status_changed = Signal(object)
     activity_observed = Signal(ActivityObservation)
     observation_saved = Signal(int, ActivityObservation)
     error_occurred = Signal(str)
@@ -87,6 +82,12 @@ class ActivityMonitoringController(QObject):
         self._shutdown_requested = False
         self._wake = threading.Event()
         self._observation_count = 0
+        self._active_pipeline: ActivityPipeline | None = None
+        self._health = MonitoringHealth(
+            state="disabled",
+            enabled=False,
+            observation_count=0,
+        )
         self._thread = threading.Thread(
             target=self._run,
             name="PawsActivityMonitor",
@@ -96,6 +97,84 @@ class ActivityMonitoringController(QObject):
     @property
     def is_enabled(self) -> bool:
         return self._requested.is_set()
+
+    def health_snapshot(self) -> MonitoringHealth:
+        with self._state_lock:
+            return self._health
+
+    def _update_health(
+        self,
+        *,
+        state: str,
+        enabled: bool | None = None,
+        pipeline: ActivityPipeline | None = None,
+        last_db_write_ms: float | None = None,
+        last_error_category: str | None = None,
+    ) -> None:
+        with self._state_lock:
+            prev = self._health
+            effective_enabled = self._requested.is_set() if enabled is None else enabled
+            ocr_health = None
+            last_capture_ms = prev.last_capture_ms
+            last_ocr_ms = prev.last_ocr_ms
+            if pipeline is not None:
+                get_ocr_health = getattr(pipeline, "ocr_health", None)
+                if callable(get_ocr_health):
+                    ocr_health = get_ocr_health()
+                last_capture_ms = float(getattr(pipeline, "last_capture_ms", last_capture_ms))
+                last_ocr_ms = float(getattr(pipeline, "last_ocr_ms", last_ocr_ms))
+            health = MonitoringHealth(
+                state=state,
+                enabled=effective_enabled,
+                observation_count=self._observation_count,
+                ocr_worker_state=(
+                    str(getattr(ocr_health, "state", "stopped"))
+                    if ocr_health is not None
+                    else ("stopped" if not effective_enabled else prev.ocr_worker_state)
+                ),
+                ocr_worker_pid=(
+                    getattr(ocr_health, "worker_pid", None)
+                    if ocr_health is not None
+                    else (None if not effective_enabled else prev.ocr_worker_pid)
+                ),
+                ocr_queue_depth=(
+                    int(getattr(ocr_health, "queue_depth", 0))
+                    if ocr_health is not None
+                    else (0 if not effective_enabled else prev.ocr_queue_depth)
+                ),
+                ocr_dropped_frames=(
+                    int(getattr(ocr_health, "dropped_frames", prev.ocr_dropped_frames))
+                    if ocr_health is not None
+                    else prev.ocr_dropped_frames
+                ),
+                ocr_timeout_count=(
+                    int(getattr(ocr_health, "timeout_count", prev.ocr_timeout_count))
+                    if ocr_health is not None
+                    else prev.ocr_timeout_count
+                ),
+                ocr_crash_count=(
+                    int(getattr(ocr_health, "crash_count", prev.ocr_crash_count))
+                    if ocr_health is not None
+                    else prev.ocr_crash_count
+                ),
+                ocr_restart_count=(
+                    int(getattr(ocr_health, "restart_count", prev.ocr_restart_count))
+                    if ocr_health is not None
+                    else prev.ocr_restart_count
+                ),
+                last_capture_ms=last_capture_ms,
+                last_ocr_ms=last_ocr_ms,
+                last_db_write_ms=(
+                    prev.last_db_write_ms if last_db_write_ms is None else last_db_write_ms
+                ),
+                last_error_category=(
+                    prev.last_error_category
+                    if last_error_category is None
+                    else last_error_category
+                ),
+            )
+            self._health = health
+        self.status_changed.emit(health)
 
     def start_background(self) -> None:
         with self._state_lock:
@@ -125,6 +204,11 @@ class ActivityMonitoringController(QObject):
             else:
                 self._requested.clear()
             self._wake.set()
+        self._update_health(
+            state="initializing" if enabled else "stopping",
+            enabled=enabled,
+            last_error_category="none" if enabled else None,
+        )
         self.monitoring_changed.emit(enabled)
 
     def shutdown(self, timeout_seconds: float = 5.0) -> None:
@@ -304,6 +388,8 @@ class ActivityMonitoringController(QObject):
                 if pipeline is not None:
                     pipeline.close()
                     pipeline = None
+                    self._active_pipeline = None
+                    self._update_health(state="disabled", enabled=False)
                 if self._stop_requested.is_set():
                     break
                 wait_seconds = max(0.1, next_maintenance_at - time.monotonic())
@@ -315,6 +401,10 @@ class ActivityMonitoringController(QObject):
             try:
                 if pipeline is None:
                     pipeline = self._pipeline_factory(self._settings)
+                    self._active_pipeline = pipeline
+                    starter = getattr(pipeline, "start", None)
+                    if callable(starter):
+                        starter()
                     log_monitor_stage(
                         logger,
                         "pipeline_initialize",
@@ -324,6 +414,12 @@ class ActivityMonitoringController(QObject):
                             time.perf_counter() - stage_started_at
                         )
                         * 1000,
+                    )
+                    self._update_health(
+                        state="running",
+                        enabled=True,
+                        pipeline=pipeline,
+                        last_error_category="none",
                     )
                 stage = "pipeline_poll"
                 stage_started_at = time.perf_counter()
@@ -341,16 +437,21 @@ class ActivityMonitoringController(QObject):
                     stage = "sqlite_persistence"
                     stage_started_at = time.perf_counter()
                     observation_id = self._store.add_observation(result.observation)
+                    db_write_ms = (time.perf_counter() - stage_started_at) * 1000.0
                     self._observation_count += 1
                     log_monitor_stage(
                         logger,
                         "sqlite_persistence",
                         True,
                         observation_count=self._observation_count,
-                        processing_duration_ms=(
-                            time.perf_counter() - stage_started_at
-                        )
-                        * 1000,
+                        processing_duration_ms=db_write_ms,
+                    )
+                    self._update_health(
+                        state=self._derive_state(pipeline),
+                        enabled=True,
+                        pipeline=pipeline,
+                        last_db_write_ms=db_write_ms,
+                        last_error_category="none",
                     )
                     stage = "observation_dispatch"
                     stage_started_at = time.perf_counter()
@@ -368,6 +469,12 @@ class ActivityMonitoringController(QObject):
                             time.perf_counter() - stage_started_at
                         )
                         * 1000,
+                    )
+                elif self._requested.is_set() and not self._stop_requested.is_set():
+                    self._update_health(
+                        state=self._derive_state(pipeline),
+                        enabled=True,
+                        pipeline=pipeline,
                     )
                 if self._stop_requested.is_set():
                     break
@@ -391,6 +498,12 @@ class ActivityMonitoringController(QObject):
                     * 1000,
                 )
                 self._requested.clear()
+                self._update_health(
+                    state="error",
+                    enabled=False,
+                    pipeline=pipeline,
+                    last_error_category=type(error).__name__,
+                )
                 self.monitoring_changed.emit(False)
                 self.error_occurred.emit(
                     f"Monitoring paused: {type(error).__name__}."
@@ -402,6 +515,23 @@ class ActivityMonitoringController(QObject):
                 if not self._requested.is_set() and pipeline is not None:
                     pipeline.close()
                     pipeline = None
+                    self._active_pipeline = None
+                    if self._health.state != "error":
+                        self._update_health(state="disabled", enabled=False)
 
         if pipeline is not None:
             pipeline.close()
+            self._active_pipeline = None
+        if self._health.state not in {"disabled", "error"}:
+            self._update_health(state="disabled", enabled=False)
+
+    @staticmethod
+    def _derive_state(pipeline: ActivityPipeline) -> str:
+        get_ocr_health = getattr(pipeline, "ocr_health", None)
+        ocr_health = get_ocr_health() if callable(get_ocr_health) else None
+        ocr_state = getattr(ocr_health, "state", None)
+        if ocr_state == "degraded":
+            return "degraded"
+        if ocr_state == "error":
+            return "error"
+        return "running"
