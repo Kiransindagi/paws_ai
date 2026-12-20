@@ -297,6 +297,7 @@ def build_summary_with_optional_ai(
                         system_prompt=system,
                         user_prompt=user,
                         response_format="json",
+                        max_output_tokens=640,
                     ),
                     check_resources=False,
                 )
@@ -310,6 +311,7 @@ def build_summary_with_optional_ai(
                         system_prompt=system,
                         user_prompt=user,
                         response_format="json",
+                        max_output_tokens=640,
                     )
                 )
                 result_payload = ai_response.parsed_json

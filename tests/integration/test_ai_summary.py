@@ -126,7 +126,7 @@ class LiveOllamaSummaryTests(unittest.TestCase):
 
     def test_live_summary_returns_schema_valid_recommendations(self) -> None:
         names = [model.name for model in self.status.models]
-        model = next((n for n in ("qwen3:8b", "qwen3:0.6b") if n in names), None)
+        model = next((n for n in ("qwen3:0.6b", "qwen3:8b") if n in names), None)
         if model is None:
             self.skipTest("No supported local summary model is installed.")
         observations = [_observation("Editor", "coding")]

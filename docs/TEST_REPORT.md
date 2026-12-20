@@ -1,8 +1,24 @@
 # Test Report
 
-**Latest run:** 2026-12-20 (Python 3.12.10, PySide6 6.12.1, Windows)
+**Latest run:** 2026-12-20 — `v0.2.0.dev0` (Python 3.12.10, PySide6 6.12.1, Windows)
 
 Skipped tests are reported **separately** and are never counted as passed.
+
+## v0.2.0.dev0 Verification Summary
+
+| Suite | Passed | Skipped | Failed | Notes |
+| --- | ---: | ---: | ---: | --- |
+| Full offline Python suite (`pytest -q -m "not requires_ollama" -p no:cacheprovider`) | **372** | **2** | **0** | `169.21 s`. Skips: `LiveOllamaSummaryTests` (offline marker), `LiveSubprocessPaddleOCRTests`. Earlier run had 1 midnight-rollover test anchor bug in `test_analytics_over_multiple_days` (fixed to anchor `base` at local `08:00`). |
+| Live Ollama summary integration (`tests/integration/test_ai_summary.py`) | **9** | **0** | **0** | `5.37 s` on real Ollama `0.33.3` with `qwen3:0.6b`. Fixed truncated JSON (`max_output_tokens=640` in `builder.py`) and resource-safe model preference order (`qwen3:0.6b` before `qwen3:8b`). |
+| Isolated live Ollama (`qwen3:0.6b`) end-to-end smoke test | **Pass** | **0** | **0** | `5.03 s` latency on temp SQLite v4 DB (zero writes to live DB/QSettings): `strip_thinking_blocks` + JSON parse → SQLite v4 → `LearningTracker` (`1200.0 s` passive) → deterministic `CoachReport` → `hybrid_ai` `enhance_coach_with_ai`. |
+| New v0.2.0 targeted suites (`test_context_classification.py`, `test_learning_tracker.py`, `test_ai_coach.py`, `test_provider_reliability.py`, `test_dashboard_v2.py`) | **39** | **0** | **0** | `12` context + `7` learning + `8` coach + `8` provider reliability + `4` dashboard v2. |
+| JavaScript renderer (`npm --prefix src\paws_ai\pet\rendering test`) | **5** | **0** | **0** | `268.70 ms` |
+| Ruff (`ruff check .` & `ruff format --check .`) | **0 errors** | — | — | `All checks passed!`; `168 files already formatted`. |
+| MyPy (`mypy src/paws_ai`) | **0 errors** | — | — | `Success: no issues found in 98 source files`. |
+| Wheel build & inspection (`paws_ai-0.2.0.dev0-py3-none-any.whl`) | **Verified** | — | — | `1,377,394` bytes, `116` entries; `Version: 0.2.0.dev0`, `License-Expression: Apache-2.0`; includes `learning/`, `coaching.py`, `pages/learning.py`; zero `.sqlite3`/`.env`/`pet_candidates`. |
+| Safety checks (`v0.1.0` tag & live DB) | **Intact** | — | — | `v0.1.0^{commit}` == `e272119c428f75c8b2deae4dd9f6f5bff9f830fe`; live `%LOCALAPPDATA%\PAWS AI\activity.sqlite3` intact (`135,168` bytes). |
+
+## v0.1.0 Baseline (Historical)
 
 | Suite | Passed | Skipped | Failed | Notes |
 | --- | ---: | ---: | ---: | --- |

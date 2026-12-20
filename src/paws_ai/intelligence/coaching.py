@@ -581,7 +581,8 @@ def enhance_coach_with_ai(
         "Using ONLY the supplied aggregate metrics JSON, return ONE JSON object with keys: "
         + ", ".join(_COACH_AI_KEYS)
         + ". Each value must be a single short plain-text sentence. "
-        "Be natural and actionable. Do not invent apps, websites, achievements, or mastery. "
+        "Be natural and actionable. Address the user in second person ('You...'). "
+        "Do not invent apps, websites, achievements, or mastery. "
         "Do not say 'Unknown led your active time'."
     )
     user_prompt = "Aggregate metrics:\n" + json.dumps(
@@ -597,6 +598,7 @@ def enhance_coach_with_ai(
                 system_prompt=system_prompt,
                 user_prompt=user_prompt,
                 response_format="json",
+                max_output_tokens=384,
             ),
             check_resources=False,
         )

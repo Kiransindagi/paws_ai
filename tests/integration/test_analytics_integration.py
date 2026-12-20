@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 import threading
 from datetime import UTC, date, datetime, timedelta
+from datetime import time as dt_time
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -592,9 +593,7 @@ class TestLongRunningMonitoring:
         store.initialize()
 
         today = date.today()
-        base = datetime.now(UTC).replace(microsecond=0)
-
-        # 7 days of varying productivity
+        base = datetime.combine(today, dt_time(8, 0)).astimezone(UTC)
         categories_per_day = [
             ["coding"] * 8,  # 8h productive
             ["coding"] * 6 + ["browsing"] * 2,  # 6h productive, 2h unproductive
