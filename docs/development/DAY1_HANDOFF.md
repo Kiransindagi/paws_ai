@@ -348,3 +348,19 @@ Created architecture & planning deliverables:
 - Added 5 stabilization integration tests in `tests/integration/test_dashboard_redesign.py` (**9/9 passed**).
 - Validated: full offline **`307 passed, 2 skipped, 0 failed`** (`17` subtests), dashboard **`38/38`**, analytics & store **`70/70`**, providers **`33/33`**, OCR & monitoring **`54/54`**, live Ollama **`9/9`**, JS **`5/5`**, Ruff **`All checks passed!`**, MyPy `dashboard/` **`0 errors`**, startup/shutdown **`rc=0`**, live DB unchanged (`user_version=2`, `38` obs, `2` summaries).
 - **Ready for review before semantic memory.**
+
+
+---
+
+# PAWS AI — Day 2 / Part 7 Summary (Semantic Memory & Contextual Retrieval)
+
+**Date:** 2026-12-20  
+**Status:** Complete — **0 failing tests**. Full details in [docs/architecture/DAY2_PART7_SEMANTIC_MEMORY_REPORT.md](../architecture/DAY2_PART7_SEMANTIC_MEMORY_REPORT.md).
+
+- Checkpoint commit `18f1383` created cleanly for Part 6 (including final removal of `assets/monkey/monkey_idle.png`).
+- Implemented modular `src/paws_ai/intelligence/memory/` (9 files) strictly opt-in (`PAWS_SEMANTIC_MEMORY_ENABLED=0`), provider-agnostic via `AIProviderManager`, privacy-filtered (zero raw OCR/screenshots/PII), non-blocking background worker (`queue.Queue(maxsize=16)`), and hybrid vector + keyword + recency + type retrieval with duplicate suppression & `keyword_fallback`.
+- Migrated SQLite schema v2 → v3 (`memory_embeddings` table, compact `float32` BLOBs, SHA-256 dedup, transactional cascade on delete & expiry, `RetentionManager` integration).
+- Integrated optional `historical_memory_context` into `SummaryPrompt.build()`, `"Memory"` basis insights into `DashboardData`, and opt-in Memory page controls loaded off the GUI thread.
+- Benchmarked `400/1,200` vectors at `384/768-dim` (`964 KB–5.04 MB`, `63.95–296.32 ms`), plus constrained 4 GB RAM fallback.
+- Validated: full offline **`325 passed, 2 skipped, 0 failed`** (`17` subtests), semantic memory **`18/18`**, live Ollama **`9/9`**, JS **`5/5`**, Ruff **`All checks passed!`**, MyPy (`memory` + `dashboard`) **`0 errors / 32 files`**, startup/shutdown **`rc=0`** (`user_version=3` on temp DB), live DB untouched (`user_version=2`, `38` obs, `2` summaries).
+- **Stopped after Part 7 pending review before release preparation.**

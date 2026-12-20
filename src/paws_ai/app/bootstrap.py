@@ -102,7 +102,19 @@ def main() -> int:
         provider_manager=provider_manager,
     )
     monitoring_settings = resolve_retention_settings(settings, retention_settings_store.load())
+    from paws_ai.intelligence.memory.service import SemanticMemoryService
+
     analytics_engine = AnalyticsEngine(ActivityStore(settings.activity_database_path))
+    memory_service = SemanticMemoryService(
+        ActivityStore(settings.activity_database_path),
+        get_preferences=lambda: resolve_local_ai_settings(
+            settings,
+            intelligence_settings_store.load(),
+        ),
+        provider_manager=provider_manager,
+        sensitive_terms=settings.sensitive_title_terms,
+        excluded_processes=settings.excluded_processes,
+    )
     monitoring = ActivityMonitoringController(
         monitoring_settings,
         summary_generator=build_summary_with_optional_ai(
@@ -112,6 +124,7 @@ def main() -> int:
                 intelligence_settings_store.load(),
             ),
             analytics_engine=analytics_engine,
+            memory_service=memory_service,
         ),
     )
     monitoring.observation_saved.connect(intelligence.submit_observation)
@@ -187,10 +200,14 @@ def main() -> int:
         window = dashboard_holder["window"]
         if window is None:
             window = DashboardWindow(
-                DashboardData(ActivityStore(settings.activity_database_path)),
+                DashboardData(
+                    ActivityStore(settings.activity_database_path),
+                    memory_service=memory_service,
+                ),
                 monitoring=monitoring,
                 intelligence=intelligence,
                 pet=pet,
+                memory_service=memory_service,
                 preferences_store=preferences_store,
                 intelligence_store=intelligence_settings_store,
                 retention_store=retention_settings_store,
@@ -238,6 +255,7 @@ def main() -> int:
     intelligence.error_occurred.connect(tray.show_intelligence_error)
     app.aboutToQuit.connect(monitoring.shutdown)
     app.aboutToQuit.connect(intelligence.shutdown)
+    app.aboutToQuit.connect(memory_service.shutdown)
     monitoring.start_background()
     intelligence.start_background()
     if settings.monitoring_enabled:

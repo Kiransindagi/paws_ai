@@ -23,6 +23,10 @@ class LocalAISettings:
     custom_base_url: str = "http://127.0.0.1:8000/v1"
     custom_local_execution: bool = True
     allow_local_to_cloud_fallback: bool = False
+    semantic_memory_enabled: bool = False
+    embedding_provider_id: str = ""
+    embedding_model_name: str = ""
+    memory_retention_days: float = 40.0
 
     def __post_init__(self) -> None:
         if not isinstance(self.local_ai_enabled, bool):
@@ -39,6 +43,18 @@ class LocalAISettings:
             raise ValueError("custom_local_execution must be a bool.")
         if not isinstance(self.allow_local_to_cloud_fallback, bool):
             raise ValueError("allow_local_to_cloud_fallback must be a bool.")
+        if not isinstance(self.semantic_memory_enabled, bool):
+            raise ValueError("semantic_memory_enabled must be a bool.")
+        if not isinstance(self.embedding_provider_id, str):
+            raise ValueError("embedding_provider_id must be a string.")
+        if not isinstance(self.embedding_model_name, str):
+            raise ValueError("embedding_model_name must be a string.")
+        if (
+            isinstance(self.memory_retention_days, bool)
+            or not math.isfinite(float(self.memory_retention_days))
+            or not 1.0 <= float(self.memory_retention_days) <= 365.0
+        ):
+            raise ValueError("memory_retention_days must be between 1 and 365.")
         if not self.model_name.strip():
             raise ValueError("model_name cannot be empty.")
         if not isinstance(self.provider_id, str) or not self.provider_id.strip():
@@ -156,6 +172,26 @@ def resolve_local_ai_settings(config, saved: LocalAISettings) -> LocalAISettings
         if getattr(config, "custom_ai_base_url_from_env", False)
         else saved.custom_base_url
     )
+    semantic_memory_enabled = (
+        config.semantic_memory_enabled
+        if getattr(config, "semantic_memory_enabled_from_env", False)
+        else saved.semantic_memory_enabled
+    )
+    embedding_provider_id = (
+        getattr(config, "embedding_provider", "").strip().lower()
+        if getattr(config, "embedding_provider_from_env", False)
+        else saved.embedding_provider_id
+    )
+    embedding_model_name = (
+        getattr(config, "embedding_model", "").strip()
+        if getattr(config, "embedding_model_from_env", False)
+        else saved.embedding_model_name
+    )
+    memory_retention_days = (
+        float(config.memory_retention_days)
+        if getattr(config, "memory_retention_days_from_env", False)
+        else saved.memory_retention_days
+    )
     return replace(
         saved,
         local_ai_enabled=local_ai_enabled,
@@ -170,4 +206,8 @@ def resolve_local_ai_settings(config, saved: LocalAISettings) -> LocalAISettings
         lmstudio_base_url=lmstudio_base_url or saved.lmstudio_base_url,
         llamacpp_base_url=llamacpp_base_url or saved.llamacpp_base_url,
         custom_base_url=custom_base_url or saved.custom_base_url,
+        semantic_memory_enabled=semantic_memory_enabled,
+        embedding_provider_id=embedding_provider_id,
+        embedding_model_name=embedding_model_name,
+        memory_retention_days=memory_retention_days,
     )

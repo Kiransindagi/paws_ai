@@ -21,6 +21,7 @@ from paws_ai.dashboard.data import (
     TimelineEntry,
 )
 from paws_ai.intelligence.analytics.engine import AnalyticsEngine, DailyAnalytics, RollingHistory
+from paws_ai.intelligence.memory.models import MemoryRecord, MemoryStatus
 from paws_ai.storage.database import ActivityStore
 
 logger = logging.getLogger(__name__)
@@ -42,6 +43,8 @@ class SnapshotResult:
     focus_session: FocusSessionState | None = None
     insights: list[DashboardInsight] = field(default_factory=list)
     monitored_dates: set[date] = field(default_factory=set)
+    memory_records: list[MemoryRecord] = field(default_factory=list)
+    memory_status: MemoryStatus | None = None
 
 
 @dataclass(frozen=True)
@@ -170,12 +173,18 @@ class SnapshotWorker(QRunnable):
             focus_session: FocusSessionState | None = None
             insights: list[DashboardInsight] = []
             monitored_dates: set[date] = set()
+            memory_records: list[MemoryRecord] = []
+            memory_status: MemoryStatus | None = None
             if self._dashboard_data is not None:
                 seven_day_trend = self._dashboard_data.seven_day_trend(self._today)
                 monitored_dates = self._dashboard_data.monitored_dates()
                 monitored_dates.update(d.summary_date for d in snapshot.recent_days)
                 if snapshot.today is not None:
                     monitored_dates.add(self._today)
+                mem_svc = self._dashboard_data.memory_service
+                if mem_svc is not None:
+                    memory_status = mem_svc.status()
+                    memory_records = mem_svc.list_memories(limit=100)
             if snapshot.today is not None:
                 if self._dashboard_data is not None:
                     timeline = self._dashboard_data.timeline(self._today)
@@ -218,6 +227,8 @@ class SnapshotWorker(QRunnable):
                     focus_session=focus_session,
                     insights=insights,
                     monitored_dates=monitored_dates,
+                    memory_records=memory_records,
+                    memory_status=memory_status,
                 )
             )
         except Exception as e:
@@ -390,6 +401,8 @@ class DashboardWorkerManager(QObject):
         self._latest_focus_session: FocusSessionState | None = None
         self._latest_insights: list[DashboardInsight] = []
         self._latest_monitored_dates: set[date] = set()
+        self._latest_memory_records: list[MemoryRecord] = []
+        self._latest_memory_status: MemoryStatus | None = None
         self._last_refresh_duration_ms = 0.0
         self._last_refresh_started_at = 0.0
         self._throttle_ms = max(0, int(throttle_ms))
@@ -466,6 +479,14 @@ class DashboardWorkerManager(QObject):
     @property
     def latest_monitored_dates(self) -> set[date]:
         return self._latest_monitored_dates
+
+    @property
+    def latest_memory_records(self) -> list[MemoryRecord]:
+        return self._latest_memory_records
+
+    @property
+    def latest_memory_status(self) -> MemoryStatus | None:
+        return self._latest_memory_status
 
     @property
     def last_refresh_duration_ms(self) -> float:
@@ -610,6 +631,8 @@ class DashboardWorkerManager(QObject):
         self._latest_focus_session = result.focus_session
         self._latest_insights = result.insights
         self._latest_monitored_dates = result.monitored_dates
+        self._latest_memory_records = result.memory_records
+        self._latest_memory_status = result.memory_status
         self._last_refresh_duration_ms = result.duration_ms
         self._refresh_in_progress = False
         if self.on_snapshot_ready:

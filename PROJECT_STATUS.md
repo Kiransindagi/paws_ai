@@ -103,6 +103,19 @@ Zero source, test, config, or DB files modified. Completed architecture & planni
 
 ---
 
+## Day 2 / Part 7 Semantic Memory Completed (2026-12-20)
+
+- **Git checkpoint committed:** `18f1383` (Day 2 Part 6 dashboard stabilization + final removal of `assets/monkey/monkey_idle.png`).
+- **Modular semantic memory subsystem:** added `src/paws_ai/intelligence/memory/` (`models`, `deduplication`, `summarization`, `embeddings`, `repository`, `retrieval`, `retention`, `service`, `__init__`), strictly **opt-in** (`PAWS_SEMANTIC_MEMORY_ENABLED=0`), zero raw OCR/screenshots, zero auto-downloads, zero separate vector DB.
+- **SQLite schema v2 → v3:** added `memory_embeddings` table (compact little-endian `float32` BLOB, SHA-256 `content_hash`, 4 indexes) with transactional cascade deletion in `delete_day()`, `delete_all_data()`, `delete_expired_summaries()`, and `RetentionManager.run()` (`MaintenanceReport.memories_deleted`).
+- **Provider & privacy integration:** uses `AIProviderManager` for embeddings across local/cloud providers while enforcing `local_only_mode`, `cloud_consent_granted`, credentials, installed-model checks, and RAM suitability, falling back cleanly to `keyword_fallback`.
+- **Context-aware intelligence & UI:** wired optional `historical_memory_context` into `SummaryPrompt.build()`, `"Memory"` basis insights into `DashboardData`, and opt-in Memory page controls (checkbox, status, provider/model, table, single delete, Clear All) loaded off the GUI thread.
+- **Benchmarks (`numpy 1.26.4`):** `400×384` `63.95 ms` / `964 KB`; `400×768` `100.92 ms` / `1.72 MB`; `1,200×384` `185.30 ms` / `2.69 MB`; `1,200×768` `296.32 ms` / `5.04 MB`; constrained 4 GB RAM degrades cleanly to `keyword_fallback`.
+- **Validation:** full offline Python suite **`325 passed, 2 skipped, 0 failed`** (`17` subtests); new semantic memory suite **`18/18`**; live Ollama **`9/9`**; JS **`5/5`**; Ruff (25 Part 7 files) **`All checks passed!`**; MyPy (`memory` + `dashboard`) **`0 errors / 32 files`**; startup/shutdown **`rc=0`** (`user_version=3` on temp DB); live DB (`user_version=2`, `38` obs, `2` summaries) untouched.
+- See [docs/architecture/DAY2_PART7_SEMANTIC_MEMORY_REPORT.md](docs/architecture/DAY2_PART7_SEMANTIC_MEMORY_REPORT.md).
+
+---
+
 ## 2. Actual Architecture (As Built)
 
 Single Python 3.12 process (`python -m paws_ai` → `paws_ai/__main__.py` → `paws_ai.app.main`) with:

@@ -69,6 +69,14 @@ class Settings:
     lmstudio_base_url_from_env: bool = False
     llamacpp_base_url_from_env: bool = False
     custom_ai_base_url_from_env: bool = False
+    semantic_memory_enabled: bool = False
+    embedding_provider: str = ""
+    embedding_model: str = ""
+    memory_retention_days: float = 40.0
+    semantic_memory_enabled_from_env: bool = False
+    embedding_provider_from_env: bool = False
+    embedding_model_from_env: bool = False
+    memory_retention_days_from_env: bool = False
     activity_database_path: Path = field(
         default_factory=_default_activity_database_path
     )
@@ -141,6 +149,14 @@ class Settings:
             lmstudio_base_url_from_env="PAWS_LMSTUDIO_BASE_URL" in os.environ,
             llamacpp_base_url_from_env="PAWS_LLAMACPP_BASE_URL" in os.environ,
             custom_ai_base_url_from_env="PAWS_CUSTOM_AI_BASE_URL" in os.environ,
+            semantic_memory_enabled=_parse_bool("PAWS_SEMANTIC_MEMORY_ENABLED", False),
+            embedding_provider=os.getenv("PAWS_EMBEDDING_PROVIDER", "").strip(),
+            embedding_model=os.getenv("PAWS_EMBEDDING_MODEL", "").strip(),
+            memory_retention_days=float(os.getenv("PAWS_MEMORY_RETENTION_DAYS", "40")),
+            semantic_memory_enabled_from_env="PAWS_SEMANTIC_MEMORY_ENABLED" in os.environ,
+            embedding_provider_from_env="PAWS_EMBEDDING_PROVIDER" in os.environ,
+            embedding_model_from_env="PAWS_EMBEDDING_MODEL" in os.environ,
+            memory_retention_days_from_env="PAWS_MEMORY_RETENTION_DAYS" in os.environ,
             activity_database_path=Path(
                 os.getenv(
                     "PAWS_ACTIVITY_DATABASE",
@@ -194,4 +210,9 @@ class Settings:
             raise ValueError("PAWS_SUMMARY_RETENTION_DAYS must be greater than zero.")
         if settings.ai_provider_from_env and not settings.ai_provider.strip():
             raise ValueError("PAWS_AI_PROVIDER cannot be empty.")
+        if (
+            not math.isfinite(settings.memory_retention_days)
+            or not 1.0 <= settings.memory_retention_days <= 365.0
+        ):
+            raise ValueError("PAWS_MEMORY_RETENTION_DAYS must be between 1 and 365.")
         return settings

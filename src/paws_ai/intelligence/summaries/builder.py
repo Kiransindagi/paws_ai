@@ -8,12 +8,18 @@ with empty recommendation lists instead of inventing content.
 
 from __future__ import annotations
 
+import contextlib
 import json
 from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime, timedelta
+from typing import TYPE_CHECKING
 
 from paws_ai.core.taxonomy import normalize_stored_category
+
+if TYPE_CHECKING:
+    from paws_ai.intelligence.memory.models import RetrievedMemory
+    from paws_ai.intelligence.memory.service import SemanticMemoryService
 from paws_ai.intelligence.analytics.engine import (
     AnalyticsEngine,
     DailyAnalytics,
@@ -110,6 +116,7 @@ class SummaryPrompt:
         analytics_engine: AnalyticsEngine | None = None,
         *,
         analytics: DailyAnalytics | None = None,
+        memory_context: Sequence[RetrievedMemory] = (),
     ) -> tuple[str, str]:
         # Build base aggregate
         aggregate: dict[str, object] = {
@@ -162,6 +169,19 @@ class SummaryPrompt:
             "the category names or analytics. Do not mention exact durations as facts beyond "
             "the supplied numbers. Be specific and actionable."
         )
+        if memory_context:
+            aggregate["historical_memory_context"] = [
+                {
+                    "date": mem.record.memory_date.isoformat(),
+                    "type": mem.record.memory_type,
+                    "abstract": mem.record.abstract,
+                }
+                for mem in memory_context
+            ]
+            system += (
+                " Use historical_memory_context only for comparison; clearly distinguish "
+                "today's measured analytics from past summaries and never fabricate history."
+            )
         user = "Aggregate data:\n" + json.dumps(
             aggregate, ensure_ascii=True, separators=(",", ":")
         )
@@ -194,6 +214,7 @@ def build_summary_with_optional_ai(
     analytics_engine: AnalyticsEngine | None = None,
     *,
     fallback_to_local: bool = False,
+    memory_service: SemanticMemoryService | None = None,
 ):
     """Return a RetentionManager-compatible summary generator.
 
@@ -228,7 +249,32 @@ def build_summary_with_optional_ai(
         enabled = preferences.local_ai_enabled and preferences.activity_insights_enabled
         if not enabled or provider is None:
             payload = dict(base.payload, ai_summary_status="disabled")
-            return _with_payload(base, payload)
+            disabled_summary = _with_payload(base, payload)
+            _submit_memory_safely(memory_service, disabled_summary, daily_analytics)
+            return disabled_summary
+
+        memory_context: list[RetrievedMemory] = []
+        if memory_service is not None and memory_service.is_enabled():
+            top_cats = [
+                cat
+                for cat, _sec in sorted(
+                    base.category_durations_seconds.items(), key=lambda item: -item[1]
+                )[:3]
+            ]
+            query_text = (
+                "productivity summary focus pattern distraction "
+                + " ".join(top_cats)
+            ).strip()
+            try:
+                memory_context = memory_service.retrieve(
+                    query_text,
+                    reference_date=summary_date - timedelta(days=1),
+                    query_categories=top_cats,
+                    limit=4,
+                )
+            except Exception:
+                memory_context = []
+
         system, user = SummaryPrompt.build(
             summary_date,
             base.total_active_usage_seconds,
@@ -236,6 +282,7 @@ def build_summary_with_optional_ai(
             base.category_durations_seconds,
             analytics_engine,
             analytics=daily_analytics,
+            memory_context=memory_context,
         )
         try:
             if isinstance(provider, AIProviderManager):
@@ -284,16 +331,31 @@ def build_summary_with_optional_ai(
                     ai_summary_status="fallback_local",
                     ai_summary_error=type(error).__name__,
                 )
-                return _with_payload(fallback, payload)
+                fallback_summary = _with_payload(fallback, payload)
+                _submit_memory_safely(memory_service, fallback_summary, daily_analytics)
+                return fallback_summary
             # Propagate so RetentionManager marks the day failed and keeps its
             # observations. Silently committing an aggregate here would let
             # detail be deleted without the requested AI summary.
             raise
         payload = dict(base.payload, **recommendations, ai_summary_status="generated")
         payload["ai_summary_model"] = model_name
-        return _with_payload(base, payload)
+        final_summary = _with_payload(base, payload)
+        _submit_memory_safely(memory_service, final_summary, daily_analytics)
+        return final_summary
 
     return generate
+
+
+def _submit_memory_safely(
+    memory_service: SemanticMemoryService | None,
+    summary: DailySummary,
+    analytics: DailyAnalytics,
+) -> None:
+    if memory_service is None or not memory_service.is_enabled():
+        return
+    with contextlib.suppress(Exception):
+        memory_service.submit_daily_summary(summary, analytics=analytics)
 
 
 def _with_payload(base: DailySummary, payload: dict[str, object]) -> DailySummary:

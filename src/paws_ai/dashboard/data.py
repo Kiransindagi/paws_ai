@@ -12,7 +12,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from paws_ai.core.taxonomy import (
     category_label,
@@ -27,7 +27,10 @@ from paws_ai.intelligence.analytics.engine import (
 )
 from paws_ai.storage.database import ActivityStore
 
-InsightBasis = Literal["Measured", "Deterministic", "AI"]
+if TYPE_CHECKING:
+    from paws_ai.intelligence.memory.service import SemanticMemoryService
+
+InsightBasis = Literal["Measured", "Deterministic", "Memory", "AI"]
 InsightTone = Literal["positive", "neutral", "attention"]
 
 
@@ -236,9 +239,15 @@ def _snapshot_from_analytics(analytics: DailyAnalytics) -> DaySnapshot:
 class DashboardData:
     """Reads the activity store and returns snapshots and view models for the UI."""
 
-    def __init__(self, store: ActivityStore) -> None:
+    def __init__(
+        self,
+        store: ActivityStore,
+        *,
+        memory_service: SemanticMemoryService | None = None,
+    ) -> None:
         self._store = store
         self._analytics_engine = AnalyticsEngine(store)
+        self._memory_service = memory_service
 
     @property
     def store(self) -> ActivityStore:
@@ -247,6 +256,10 @@ class DashboardData:
     @property
     def analytics_engine(self) -> AnalyticsEngine:
         return self._analytics_engine
+
+    @property
+    def memory_service(self) -> SemanticMemoryService | None:
+        return self._memory_service
 
     def timeline(self, day: date) -> list[tuple[str, str, float, bool]]:
         """Return (local time, category, seconds, is_idle) for each stored observation."""
@@ -522,6 +535,40 @@ class DashboardData:
                     )
                 )
 
+        # Memory: optional historical context retrieved strictly when opt-in memory is enabled
+        if self._memory_service is not None and self._memory_service.is_enabled():
+            top_cats = [
+                cat
+                for cat, _sec in sorted(
+                    today.category_seconds.items(), key=lambda item: -item[1]
+                )[:3]
+            ]
+            query_text = (
+                "productivity focus distraction " + " ".join(top_cats)
+            ).strip()
+            try:
+                memories = self._memory_service.retrieve(
+                    query_text,
+                    reference_date=today.summary_date - timedelta(days=1),
+                    query_categories=top_cats,
+                    limit=2,
+                )
+            except Exception:
+                memories = []
+            for mem in memories:
+                kind = mem.record.memory_type.replace("_", " ")
+                insights.append(
+                    DashboardInsight(
+                        title=mem.record.abstract,
+                        detail=(
+                            f"Historical {kind} from {mem.record.memory_date.isoformat()} "
+                            f"({mem.retrieval_mode})."
+                        ),
+                        basis="Memory",
+                        tone="neutral",
+                    )
+                )
+
         # AI: include actual stored recommendation when present
         ai_status = today.ai_status
         if ai_status == "generated":
@@ -538,7 +585,7 @@ class DashboardData:
                     )
                     break
 
-        return insights[:5]
+        return insights[:6]
 
     def monitored_dates(self, days_back: int = 60) -> set[date]:
         """Return dates that have persisted summaries or live observations."""

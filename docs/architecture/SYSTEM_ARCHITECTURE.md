@@ -214,15 +214,14 @@ Replaced the former 2,819-line `DashboardWindow` monolith and duplicate componen
 
 *Note on partial retention expiry (Part 4 fix):* Because 24 h retention deletes `activity_observations` row-by-row, a completed day with a committed `daily_summaries` row can briefly have fewer remaining observation seconds than the full day. `_resolve_day_analytics()` in `paws_ai/analytics/engine.py` compares `sum(obs.duration_seconds)` against `summary.total_monitored_seconds` and uses the complete persisted summary whenever observations are partially expired.
 
-## 11. Semantic memory architecture review (design only — not implemented)
+## 11. Semantic memory architecture (implemented Day 2 / Part 7 — 2026-12-20)
 
-* **Is a vector database justified?** **No.** At PAWS AI's scale (10–30 session abstracts/day + 1 daily summary/day ≈ 400–1,200 vectors over 40 days, `< 4 MB` as `float32` blobs), a dedicated vector DB (Chroma/Qdrant/FAISS) adds unjustified dependency weight, process overhead, and deletion-consistency risk.
-* **Recommended future design (Day 2, opt-in):**
-  - **What to embed:** Deduplicated *session summaries* (category, duration, sanitized app/project label, short redacted excerpt) and *daily summary abstracts* — never raw frame-by-frame OCR dumps or suppressed frames.
-  - **Storage:** One SQLite table `memory_embeddings(id, source_type, source_date, content_hash UNIQUE, model_name, dim, vector_blob, expires_at_utc)` inside the existing `activity.sqlite3` (schema v3), enabling atomic `delete_day()` / `delete_all_data()` / expiration cascade with zero orphan vectors.
-  - **Deduplication:** SHA-256 `content_hash` over normalized text skips unchanged/duplicate windows before calling the embedding model.
-  - **Model & cost:** Prefer Ollama loopback `/api/embed` with `all-minilm` (~45 MB, 384-dim) or `nomic-embed-text` (~275 MB, 768-dim) gated by the same RAM headroom check. Brute-force NumPy cosine similarity over 1,000 × 768 `float32` vectors takes `< 0.5 ms` and `< 3 MB` RAM.
-  - **Retrieval:** Optional read-only helper returning top-k historical days/sessions to ground weekly/daily AI recommendations and dashboard search, with strict opt-in toggle and explicit user deletion.
+* **Status:** **Implemented (opt-in, disabled by default: `PAWS_SEMANTIC_MEMORY_ENABLED=0`).** See [DAY2_PART7_SEMANTIC_MEMORY_REPORT.md](DAY2_PART7_SEMANTIC_MEMORY_REPORT.md).
+* **Modules:** `src/paws_ai/intelligence/memory/` (`models`, `deduplication`, `summarization`, `embeddings`, `repository`, `retrieval`, `retention`, `service`).
+* **Storage:** SQLite schema **`user_version = 3`** inside `activity.sqlite3` adds `memory_embeddings` (compact little-endian `float32` BLOBs, SHA-256 `content_hash`, 4 indexes) with transactional cascade deletion in `delete_day()`, `delete_all_data()`, `delete_expired_summaries()`, and `RetentionManager.run()`.
+* **Privacy & providers:** uses `AIProviderManager` (no Ollama-only coupling, `local_only_mode=True`, explicit cloud consent, no auto-download). Excludes raw screenshots, raw OCR, window titles, credentials, PII, and excluded processes. Falls back cleanly to deterministic `keyword_fallback` when embeddings are unavailable or incompatible.
+* **Measured scale:** `1,200 × 768-dim` vectors occupy `5.04 MB` total SQLite file (`296.32 ms` avg retrieve), confirming no separate vector database is needed.
+* **Background execution:** `SemanticMemoryService.submit_daily_summary()` runs on a bounded daemon worker (`queue.Queue(maxsize=16)`); dashboard Memory page reads run off the GUI thread via `SnapshotWorker`.
 
 ## 12. Verification baseline (2026-12-20, final Day 1 / Part 4)
 

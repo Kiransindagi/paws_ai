@@ -28,6 +28,10 @@ class LocalAISettingsStore:
         "custom_base_url": "intelligence/customBaseUrl",
         "custom_local_execution": "intelligence/customLocalExecution",
         "allow_local_to_cloud_fallback": "intelligence/allowLocalToCloudFallback",
+        "semantic_memory_enabled": "intelligence/semanticMemoryEnabled",
+        "embedding_provider_id": "intelligence/embeddingProviderId",
+        "embedding_model_name": "intelligence/embeddingModelName",
+        "memory_retention_days": "intelligence/memoryRetentionDays",
     }
 
     def __init__(self, settings: QSettings | None = None) -> None:
@@ -136,6 +140,18 @@ class LocalAISettingsStore:
                 "allow_local_to_cloud_fallback",
                 defaults.allow_local_to_cloud_fallback,
             ),
+            semantic_memory_enabled=self._read_bool(
+                "semantic_memory_enabled",
+                defaults.semantic_memory_enabled,
+            ),
+            embedding_provider_id=self._read_str("embedding_provider_id", "").lower(),
+            embedding_model_name=self._read_str("embedding_model_name", ""),
+            memory_retention_days=self._read_float(
+                "memory_retention_days",
+                defaults.memory_retention_days,
+                1.0,
+                365.0,
+            ),
         )
 
     def save(self, preferences: LocalAISettings) -> None:
@@ -161,6 +177,10 @@ class LocalAISettingsStore:
             "custom_base_url": preferences.custom_base_url.strip(),
             "custom_local_execution": preferences.custom_local_execution,
             "allow_local_to_cloud_fallback": preferences.allow_local_to_cloud_fallback,
+            "semantic_memory_enabled": preferences.semantic_memory_enabled,
+            "embedding_provider_id": preferences.embedding_provider_id.strip().lower(),
+            "embedding_model_name": preferences.embedding_model_name.strip(),
+            "memory_retention_days": float(preferences.memory_retention_days),
         }
         for name, value in values.items():
             self._settings.setValue(self._KEYS[name], value)
@@ -176,6 +196,30 @@ class LocalAISettingsStore:
         if not isinstance(value, str) or not value.strip():
             return default
         return value.strip()
+
+    def _read_str(self, name: str, default: str) -> str:
+        value = self._settings.value(self._KEYS[name], default)
+        if not isinstance(value, str):
+            return default
+        return value.strip()
+
+    def _read_float(
+        self,
+        name: str,
+        default: float,
+        minimum: float,
+        maximum: float,
+    ) -> float:
+        value = self._settings.value(self._KEYS[name], default)
+        try:
+            parsed = float(value)
+        except (TypeError, ValueError):
+            logger.warning("Ignoring invalid stored setting %s.", name)
+            return default
+        if not minimum <= parsed <= maximum:
+            logger.warning("Ignoring out-of-range stored setting %s.", name)
+            return default
+        return parsed
 
     def _read_bool(self, name: str, default: bool) -> bool:
         value = self._settings.value(self._KEYS[name], default)

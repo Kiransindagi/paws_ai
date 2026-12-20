@@ -9,7 +9,7 @@ from pathlib import Path
 
 from paws_ai.monitoring.models import ActivityObservation
 
-_SCHEMA_VERSION = 2
+_SCHEMA_VERSION = 3
 _DETAIL_RETENTION = timedelta(hours=24)
 _SUMMARY_RETENTION = timedelta(days=40)
 
@@ -92,6 +92,39 @@ class ActivityStore:
                     retry_after_utc TEXT,
                     updated_at_utc TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS memory_embeddings (
+                    memory_id TEXT PRIMARY KEY,
+                    memory_type TEXT NOT NULL CHECK (
+                        memory_type IN (
+                            'daily_summary',
+                            'work_session',
+                            'focus_pattern',
+                            'distraction_pattern',
+                            'goal_context',
+                            'recommendation_outcome'
+                        )
+                    ),
+                    memory_date TEXT NOT NULL,
+                    content_hash TEXT NOT NULL UNIQUE,
+                    abstract TEXT NOT NULL,
+                    keywords_json TEXT NOT NULL DEFAULT '[]',
+                    metadata_json TEXT NOT NULL DEFAULT '{}',
+                    embedding_blob BLOB,
+                    embedding_dimension INTEGER NOT NULL DEFAULT 0,
+                    embedding_model TEXT NOT NULL DEFAULT '',
+                    provider_id TEXT NOT NULL DEFAULT '',
+                    created_at_utc TEXT NOT NULL,
+                    updated_at_utc TEXT NOT NULL,
+                    expires_at_utc TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_memory_date
+                    ON memory_embeddings(memory_date);
+                CREATE INDEX IF NOT EXISTS idx_memory_type_date
+                    ON memory_embeddings(memory_type, memory_date);
+                CREATE INDEX IF NOT EXISTS idx_memory_expires
+                    ON memory_embeddings(expires_at_utc);
+                CREATE INDEX IF NOT EXISTS idx_memory_provider_dim
+                    ON memory_embeddings(provider_id, embedding_dimension);
                 """
             )
             if version == 1:
@@ -363,9 +396,31 @@ class ActivityStore:
             return cursor.rowcount
 
     def delete_expired_summaries(self, now: datetime) -> int:
+        now_text = self._utc_text(now)
         with self._connect() as connection:
+            expired_dates = [
+                row["summary_date"]
+                for row in connection.execute(
+                    "SELECT summary_date FROM daily_summaries WHERE expires_at_utc <= ?",
+                    (now_text,),
+                ).fetchall()
+            ]
             cursor = connection.execute(
                 "DELETE FROM daily_summaries WHERE expires_at_utc <= ?",
+                (now_text,),
+            )
+            if expired_dates:
+                placeholders = ",".join("?" for _ in expired_dates)
+                connection.execute(
+                    f"DELETE FROM memory_embeddings WHERE memory_date IN ({placeholders})",
+                    expired_dates,
+                )
+            return cursor.rowcount
+
+    def delete_expired_memories(self, now: datetime) -> int:
+        with self._connect() as connection:
+            cursor = connection.execute(
+                "DELETE FROM memory_embeddings WHERE expires_at_utc <= ?",
                 (self._utc_text(now),),
             )
             return cursor.rowcount
@@ -402,6 +457,9 @@ class ActivityStore:
             next_summary_expiry = connection.execute(
                 "SELECT MIN(expires_at_utc) FROM daily_summaries"
             ).fetchone()[0]
+            next_memory_expiry = connection.execute(
+                "SELECT MIN(expires_at_utc) FROM memory_embeddings"
+            ).fetchone()[0]
             next_retry = connection.execute(
                 """
                 SELECT MIN(retry_after_utc)
@@ -419,6 +477,8 @@ class ActivityStore:
             )
         if next_summary_expiry is not None:
             candidates.append(datetime.fromisoformat(next_summary_expiry))
+        if next_memory_expiry is not None:
+            candidates.append(datetime.fromisoformat(next_memory_expiry))
         if next_retry is not None:
             candidates.append(datetime.fromisoformat(next_retry))
         if has_pending_jobs is not None:
@@ -458,32 +518,43 @@ class ActivityStore:
         return [date.fromisoformat(row["summary_date"]) for row in rows]
 
     def delete_day(self, summary_date: date) -> dict[str, int]:
-        """Delete one local day's observations, summary, and job. Explicit user action only."""
+        """Delete one local day's observations, summary, job, and memories."""
+        day_text = summary_date.isoformat()
         with self._connect() as connection:
             observations = connection.execute(
                 "DELETE FROM activity_observations WHERE local_date = ?",
-                (summary_date.isoformat(),),
+                (day_text,),
             ).rowcount
             summaries = connection.execute(
                 "DELETE FROM daily_summaries WHERE summary_date = ?",
-                (summary_date.isoformat(),),
+                (day_text,),
             ).rowcount
             jobs = connection.execute(
                 "DELETE FROM summary_jobs WHERE summary_date = ?",
-                (summary_date.isoformat(),),
+                (day_text,),
             ).rowcount
+            connection.execute(
+                "DELETE FROM memory_embeddings WHERE memory_date = ?",
+                (day_text,),
+            )
         return {"observations": observations, "summaries": summaries, "jobs": jobs}
 
     def delete_all_data(self) -> dict[str, int]:
-        """Delete every observation, summary, and job. Used only by explicit user action."""
+        """Delete every observation, summary, job, and semantic memory."""
         with self._connect() as connection:
             jobs = connection.execute("DELETE FROM summary_jobs").rowcount
             observations = connection.execute("DELETE FROM activity_observations").rowcount
             summaries = connection.execute("DELETE FROM daily_summaries").rowcount
-        return {"observations": observations, "summaries": summaries, "jobs": jobs}
+            memories = connection.execute("DELETE FROM memory_embeddings").rowcount
+        return {
+            "observations": observations,
+            "summaries": summaries,
+            "jobs": jobs,
+            "memories": memories,
+        }
 
     def table_columns(self, table_name: str) -> set[str]:
-        if table_name not in {"activity_observations", "daily_summaries"}:
+        if table_name not in {"activity_observations", "daily_summaries", "memory_embeddings"}:
             raise ValueError(f"Unknown activity table: {table_name}")
         with self._connect(write=False) as connection:
             rows = connection.execute(

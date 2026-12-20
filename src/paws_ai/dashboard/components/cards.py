@@ -114,6 +114,8 @@ class BasisTag(QLabel):
         self.setText(basis)
         if basis == "AI":
             bg, fg = "#111214", "#FFFFFF"
+        elif basis == "Memory":
+            bg, fg = "#F3E8FF", "#6B21A8"
         elif basis == "Deterministic":
             bg, fg = "#E8EEF7", "#1E3A5F"
         else:

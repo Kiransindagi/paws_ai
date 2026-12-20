@@ -53,6 +53,8 @@ from paws_ai.storage.retention_settings import RetentionSettings, RetentionSetti
 
 if TYPE_CHECKING:
     from paws_ai.intelligence.analytics.engine import DailyAnalytics
+    from paws_ai.intelligence.memory.models import MemoryRecord, MemoryStatus
+    from paws_ai.intelligence.memory.service import SemanticMemoryService
     from paws_ai.intelligence.settings_store import LocalAISettingsStore
 
 ConfirmFn = Callable[[str, str], bool]
@@ -93,6 +95,7 @@ class DashboardWindow(QMainWindow):
         monitoring: _MonitoringLike | None = None,
         intelligence: _IntelligenceLike | None = None,
         pet: _PetLike | None = None,
+        memory_service: SemanticMemoryService | None = None,
         preferences_store: PetPreferencesStore | None = None,
         intelligence_store: LocalAISettingsStore | None = None,
         retention_store: RetentionSettingsStore | None = None,
@@ -117,6 +120,7 @@ class DashboardWindow(QMainWindow):
         self._monitoring = monitoring
         self._intelligence = intelligence
         self._pet = pet
+        self._memory_service = memory_service or data.memory_service
         self._preferences_store = preferences_store
         self._intelligence_store = intelligence_store
         self._retention_store = retention_store
@@ -137,6 +141,8 @@ class DashboardWindow(QMainWindow):
         self._latest_focus: FocusSessionState | None = None
         self._latest_insights: list[DashboardInsight] = []
         self._latest_monitored_dates: set[date] = set()
+        self._latest_memory_records: list[MemoryRecord] = []
+        self._latest_memory_status: MemoryStatus | None = None
         self._monitoring_health: object | None = None
         self._inference_status: object | None = None
         self._runtime_status: object | None = None
@@ -218,6 +224,9 @@ class DashboardWindow(QMainWindow):
 
         self._insights_page.open_settings_requested.connect(self._on_open_ai_settings)
         self._memory_page.delete_selected_requested.connect(self._delete_selected_day)
+        self._memory_page.semantic_memory_toggled.connect(self._on_semantic_memory_toggled)
+        self._memory_page.delete_memory_requested.connect(self._delete_selected_memory)
+        self._memory_page.clear_memories_requested.connect(self._clear_all_memories)
         self._pet_page.save_requested.connect(self._save_pet_preferences)
         self._pet_page.toggle_visibility_requested.connect(self._toggle_pet_visibility)
 
@@ -344,6 +353,12 @@ class DashboardWindow(QMainWindow):
         self._latest_insights = insights
         self._latest_analytics = analytics
         self._latest_monitored_dates = monitored
+        if self._memory_service is not None:
+            self._latest_memory_status = self._memory_service.status()
+            self._latest_memory_records = self._memory_service.list_memories(limit=100)
+        else:
+            self._latest_memory_status = None
+            self._latest_memory_records = []
         self._render_all(day)
 
     def _on_snapshot_ready(self, snapshot: DashboardSnapshot, day: date) -> None:
@@ -356,6 +371,8 @@ class DashboardWindow(QMainWindow):
         self._latest_insights = self._worker_manager.latest_insights
         self._latest_analytics = self._worker_manager.latest_analytics
         self._latest_monitored_dates = self._worker_manager.latest_monitored_dates
+        self._latest_memory_status = self._worker_manager.latest_memory_status
+        self._latest_memory_records = self._worker_manager.latest_memory_records
         self._render_all(day)
 
     def _on_analytics_ready(self, analytics: DailyAnalytics | None, _summary_date: date) -> None:
@@ -477,6 +494,10 @@ class DashboardWindow(QMainWindow):
         recent = self._snapshot.recent_days if self._snapshot is not None else []
         detail_count = self._snapshot.detail_observation_count if self._snapshot is not None else 0
         self._memory_page.update_view(recent, detail_count=detail_count)
+        self._memory_page.update_semantic_memory(
+            self._latest_memory_status,
+            self._latest_memory_records,
+        )
 
     def _render_pet(self) -> None:
         if self._preferences_store is not None:
@@ -692,6 +713,58 @@ class DashboardWindow(QMainWindow):
             return
         self._data.delete_day(chosen)
         self._mem_status.setText(f"Deleted data for {chosen.isoformat()}.")
+        self._load_sync(self._selected_date)
+
+    def _on_semantic_memory_toggled(self, enabled: bool) -> None:
+        if self._intelligence_store is None:
+            self._memory_page.sem_action_status.setText(
+                "Semantic memory settings store unavailable in this session."
+            )
+            return
+        current = self._intelligence_store.load()
+        updated = replace(current, semantic_memory_enabled=bool(enabled))
+        try:
+            self._intelligence_store.save(updated)
+        except OSError:
+            self._memory_page.sem_action_status.setText(
+                "Could not save semantic memory setting."
+            )
+            return
+        if self._intelligence is not None:
+            self._intelligence.update_preferences(updated)
+        self._memory_page.sem_action_status.setText(
+            "Semantic memory enabled." if enabled else "Semantic memory disabled."
+        )
+        self._worker_manager.refresh_snapshot(self._selected_date, force=True)
+
+    def _delete_selected_memory(self, memory_id: str) -> None:
+        if self._memory_service is None:
+            return
+        if not self._confirm(
+            "Delete Selected Memory?",
+            "Permanently remove this derived semantic memory and its embedding?",
+        ):
+            self._memory_page.sem_action_status.setText("Deletion cancelled.")
+            return
+        deleted = self._memory_service.delete_memory(memory_id)
+        self._memory_page.sem_action_status.setText(
+            "Deleted selected semantic memory." if deleted else "Memory record not found."
+        )
+        self._load_sync(self._selected_date)
+
+    def _clear_all_memories(self) -> None:
+        if self._memory_service is None:
+            return
+        if not self._confirm(
+            "Clear All Semantic Memories?",
+            "Permanently remove every stored derived memory and embedding vector?",
+        ):
+            self._memory_page.sem_action_status.setText("Clear cancelled.")
+            return
+        removed = self._memory_service.clear_all_memories()
+        self._memory_page.sem_action_status.setText(
+            f"Cleared {removed} semantic memory record(s)."
+        )
         self._load_sync(self._selected_date)
 
     def _delete_all_data(self) -> None:

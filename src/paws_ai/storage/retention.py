@@ -29,6 +29,7 @@ class MaintenanceReport:
     summaries_created: int
     observations_deleted: int
     summaries_deleted: int
+    memories_deleted: int = 0
 
 
 class RetentionManager:
@@ -123,6 +124,7 @@ class RetentionManager:
             now - self._detail_retention
         )
         summary_rows_deleted = self._store.delete_expired_summaries(now)
+        memory_rows_deleted = self._store.delete_expired_memories(now)
         self._store.delete_expired_jobs(now - self._summary_retention)
         if failures:
             failed_dates = ", ".join(day.isoformat() for day in failures)
@@ -134,4 +136,5 @@ class RetentionManager:
             summaries_created=summaries_created,
             observations_deleted=detail_rows_deleted,
             summaries_deleted=summary_rows_deleted,
+            memories_deleted=memory_rows_deleted,
         )
