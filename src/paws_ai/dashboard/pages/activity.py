@@ -1,0 +1,184 @@
+"""Activity page: charts, chronological timeline (no OCR text), and app breakdown."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QHeaderView,
+    QScrollArea,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from paws_ai.core.taxonomy import category_label
+from paws_ai.dashboard.components import (
+    CategoryBarChart,
+    DailyUsageChart,
+    MetricTile,
+    SurfaceCard,
+    format_duration,
+)
+from paws_ai.dashboard.data import AppUsageSummary, DaySnapshot, TimelineEntry
+from paws_ai.dashboard.themes import ThemePalette
+
+
+class ActivityPage(QScrollArea):
+    """Detailed activity view preserving ``act_timeline``, charts, and ``act_productive``."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+
+        content = QWidget(self)
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(0, 4, 4, 12)
+        layout.setSpacing(16)
+
+        metric_row = QHBoxLayout()
+        metric_row.setSpacing(12)
+        self.act_productive = MetricTile("Productive", "No data yet", parent=content)
+        self.act_active = MetricTile("Active Time", "No data yet", parent=content)
+        self.act_switches = MetricTile("Context Switches", "—", parent=content)
+        self.act_idle = MetricTile("Idle Time", "—", parent=content)
+        metric_row.addWidget(self.act_productive, 1)
+        metric_row.addWidget(self.act_active, 1)
+        metric_row.addWidget(self.act_switches, 1)
+        metric_row.addWidget(self.act_idle, 1)
+        layout.addLayout(metric_row)
+
+        charts_row = QHBoxLayout()
+        charts_row.setSpacing(16)
+        cat_card = SurfaceCard(content, padding=18)
+        cat_card.add_header("Category Distribution", "Zero-value categories omitted")
+        self.act_category_chart = CategoryBarChart(cat_card)
+        cat_card.body_layout.addWidget(self.act_category_chart)
+
+        daily_card = SurfaceCard(content, padding=18)
+        daily_card.add_header("Daily Active Time", "Stored summaries & live today")
+        self.act_daily_chart = DailyUsageChart(daily_card)
+        daily_card.body_layout.addWidget(self.act_daily_chart)
+
+        charts_row.addWidget(cat_card, 1)
+        charts_row.addWidget(daily_card, 1)
+        layout.addLayout(charts_row)
+
+        tables_row = QHBoxLayout()
+        tables_row.setSpacing(16)
+
+        timeline_card = SurfaceCard(content, padding=18)
+        timeline_card.add_header(
+            "Activity Timeline",
+            "Chronological observations (OCR text is never shown)",
+        )
+        self.act_timeline = QTableWidget(0, 5, timeline_card)
+        self.act_timeline.setHorizontalHeaderLabels(
+            ["Time", "Application", "Category", "Duration", "Confidence"]
+        )
+        self.act_timeline.setAlternatingRowColors(True)
+        self.act_timeline.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.act_timeline.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.act_timeline.verticalHeader().setVisible(False)
+        self.act_timeline.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.act_timeline.setMinimumHeight(240)
+        timeline_card.body_layout.addWidget(self.act_timeline)
+
+        apps_card = SurfaceCard(content, padding=18)
+        apps_card.add_header(
+            "Applications Breakdown",
+            "Productive / neutral / unproductive by observed evidence",
+        )
+        self.app_table = QTableWidget(0, 5, apps_card)
+        self.app_table.setHorizontalHeaderLabels(
+            ["Application", "Category", "Prod.", "Neutral", "Unprod."]
+        )
+        self.app_table.setAlternatingRowColors(True)
+        self.app_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.app_table.verticalHeader().setVisible(False)
+        hdr = self.app_table.horizontalHeader()
+        hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        for col in (1, 2, 3, 4):
+            hdr.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
+        self.app_table.setMinimumHeight(240)
+        apps_card.body_layout.addWidget(self.app_table)
+
+        tables_row.addWidget(timeline_card, 3)
+        tables_row.addWidget(apps_card, 2)
+        layout.addLayout(tables_row, 1)
+
+        self.setWidget(content)
+
+    def apply_theme(self, palette: ThemePalette) -> None:
+        self.act_category_chart.apply_theme(palette)
+        self.act_daily_chart.apply_theme(palette)
+
+    def update_view(
+        self,
+        *,
+        day_snapshot: DaySnapshot | None,
+        daily_bars: list[tuple[str, float]],
+        timeline: list[tuple[str, str, float, bool]],
+        rich_timeline: list[TimelineEntry],
+        apps: list[AppUsageSummary],
+        context_switches: int = 0,
+    ) -> None:
+        if day_snapshot is None or (
+            day_snapshot.active_seconds <= 0.0 and day_snapshot.idle_seconds <= 0.0
+        ):
+            self.act_productive.set_value("No data yet", "")
+            self.act_active.set_value("No data yet", "")
+            self.act_switches.set_value("—", "")
+            self.act_idle.set_value("—", "")
+            self.act_category_chart.set_data({})
+        else:
+            self.act_productive.set_value(
+                format_duration(day_snapshot.productive_seconds),
+                "Live" if day_snapshot.source == "live" else "Summary",
+            )
+            self.act_active.set_value(format_duration(day_snapshot.active_seconds), "")
+            self.act_switches.set_value(str(context_switches or day_snapshot.context_switch_count))
+            self.act_idle.set_value(format_duration(day_snapshot.idle_seconds), "")
+            self.act_category_chart.set_data(day_snapshot.category_seconds)
+
+        self.act_daily_chart.set_data(daily_bars)
+
+        if rich_timeline:
+            self.act_timeline.setRowCount(len(rich_timeline))
+            for row, entry in enumerate(rich_timeline):
+                self.act_timeline.setItem(row, 0, QTableWidgetItem(entry.time_str))
+                self.act_timeline.setItem(row, 1, QTableWidgetItem(entry.application))
+                self.act_timeline.setItem(row, 2, QTableWidgetItem(entry.category_label))
+                self.act_timeline.setItem(
+                    row, 3, QTableWidgetItem(format_duration(entry.duration_seconds))
+                )
+                conf_text = "Idle" if entry.is_idle else f"{int(round(entry.confidence * 100))}%"
+                self.act_timeline.setItem(row, 4, QTableWidgetItem(conf_text))
+        else:
+            self.act_timeline.setRowCount(len(timeline))
+            for row, (time_str, cat, seconds, is_idle) in enumerate(timeline):
+                self.act_timeline.setItem(row, 0, QTableWidgetItem(time_str))
+                self.act_timeline.setItem(row, 1, QTableWidgetItem("—"))
+                self.act_timeline.setItem(
+                    row, 2, QTableWidgetItem("Idle" if is_idle else category_label(cat))
+                )
+                self.act_timeline.setItem(row, 3, QTableWidgetItem(format_duration(seconds)))
+                self.act_timeline.setItem(row, 4, QTableWidgetItem("Idle" if is_idle else "—"))
+
+        self.app_table.setRowCount(len(apps))
+        for row, app in enumerate(apps):
+            self.app_table.setItem(row, 0, QTableWidgetItem(app.application))
+            self.app_table.setItem(row, 1, QTableWidgetItem(category_label(app.dominant_category)))
+            self.app_table.setItem(
+                row, 2, QTableWidgetItem(format_duration(app.productive_seconds))
+            )
+            self.app_table.setItem(
+                row, 3, QTableWidgetItem(format_duration(app.neutral_seconds))
+            )
+            self.app_table.setItem(
+                row, 4, QTableWidgetItem(format_duration(app.unproductive_seconds))
+            )

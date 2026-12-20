@@ -186,12 +186,14 @@ which loads `web/scene.bundle.js` (Three.js) and `assets/pet/cat.glb` (CC0) from
 `BehaviorController` drives movement and animation timers on the GUI thread. The only link to the core app is
 `dispatch_pet_event(PetEvent)` from the intelligence controller. The pet does not read monitoring data directly.
 
-## 9. Dashboard
+## 9. Dashboard (redesigned Day 2 / Part 5 — 2026-12-20)
 
-`DashboardWindow` (2,822 lines) is created lazily from the tray. It mixes two competing component sets (inline "Liquid Glass" widgets in `window.py` and `components.py` widgets) with duplicated design tokens and monkey-patched `.set_value` / `.animate_entrance` attributes. As of Part 3:
-* `refresh()` uses `DashboardWorkerManager` (`throttle_ms=500`, pending-refresh coalescing, monotonic `request_id` stale-result rejection) to fetch `snapshot`, `timeline`, and `analytics` **together on `QThreadPool`**. Zero synchronous DB reads run on the GUI thread during refreshes or monitoring updates.
-* `observation_saved` and `classification_completed` trigger throttled live background refreshes; `snapshot.today` supports both `source="live"` (from today's observations) and `source="summary"` (from persisted `daily_summaries`).
-* A collapsed-by-default `System & Monitoring Diagnostics` accordion on the Privacy page displays `MonitoringHealth`, `RuntimeStatus`, and `InferenceStatus` separately from the main productivity metrics.
+Replaced the former 2,819-line `DashboardWindow` monolith and duplicate component library with a cohesive modular architecture inspired by the minimalist off-white editorial reference:
+* **`dashboard/themes/`** (`tokens.py`, `light.py`, `dark.py`): single authoritative design-token & QSS generator (`LIGHT_THEME` default + `DARK_THEME` toggle).
+* **`dashboard/components/`** (`cards.py`, `metrics.py`, `charts.py`, `calendar_goals.py`, `navigation.py`): unified `SurfaceCard`, `DarkFocusCard`, `CollapsibleCard`, `StatusPill`, `BasisTag`, `MetricTile`, `HeroOverviewCard`, `PillBarTrendChart`, `CategoryBarChart` (`compact` + standard), `DailyUsageChart`, `MiniMonthCalendarCard`, `DailyGoalsCard`, `TopHeaderBar`, `FloatingNavRail`. (`dashboard/charts.py` kept as compatibility re-export.)
+* **`dashboard/pages/`** (`overview.py`, `activity.py`, `insights.py`, `memory.py`, `pet_studio.py`, `privacy.py`): asymmetric 3-column bento Overview + dedicated views for Activity (zero OCR text), AI Insights (`Measured` / `Deterministic` / `AI` attribution), Memory, Pet Studio, and Privacy (collapsed diagnostics accordion).
+* **`dashboard/goals.py`**: lightweight `DailyGoalStore` persisted in `QSettings` (zero SQLite schema change).
+* **`dashboard/data.py` & `workers.py`**: privacy-safe view models computed off the GUI thread via `DashboardWorkerManager` (`throttle_ms=500`, coalescing, stale `request_id` rejection, zero GUI-thread SQLite reads).
 
 ## 10. End-to-end workflow verification (Day 1 / Part 4 — 2026-12-20)
 

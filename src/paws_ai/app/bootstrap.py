@@ -194,6 +194,7 @@ def main() -> int:
                 preferences_store=preferences_store,
                 intelligence_store=intelligence_settings_store,
                 retention_store=retention_settings_store,
+                open_ai_settings=show_local_ai_settings,
                 detail_retention_hours=settings.detail_retention_hours,
                 summary_retention_days=settings.summary_retention_days,
                 excluded_processes=settings.excluded_processes,

@@ -10,8 +10,17 @@ from datetime import date
 
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Signal, Slot
 
+from paws_ai.dashboard.data import (
+    AppUsageSummary,
+    DashboardData,
+    DashboardInsight,
+    DashboardSnapshot,
+    DaySnapshot,
+    FocusSessionState,
+    SevenDayPoint,
+    TimelineEntry,
+)
 from paws_ai.intelligence.analytics.engine import AnalyticsEngine, DailyAnalytics, RollingHistory
-from paws_ai.dashboard.data import DashboardData, DashboardSnapshot, DaySnapshot
 from paws_ai.storage.database import ActivityStore
 
 logger = logging.getLogger(__name__)
@@ -27,6 +36,12 @@ class SnapshotResult:
     analytics: DailyAnalytics | None = None
     request_id: int = 0
     duration_ms: float = 0.0
+    rich_timeline: list[TimelineEntry] = field(default_factory=list)
+    app_breakdown: list[AppUsageSummary] = field(default_factory=list)
+    seven_day_trend: list[SevenDayPoint] = field(default_factory=list)
+    focus_session: FocusSessionState | None = None
+    insights: list[DashboardInsight] = field(default_factory=list)
+    monitored_dates: set[date] = field(default_factory=set)
 
 
 @dataclass(frozen=True)
@@ -148,9 +163,23 @@ class SnapshotWorker(QRunnable):
 
             timeline: list[tuple[str, str, float, bool]] = []
             analytics: DailyAnalytics | None = None
+            rich_timeline: list[TimelineEntry] = []
+            app_breakdown: list[AppUsageSummary] = []
+            seven_day_trend: list[SevenDayPoint] = []
+            focus_session: FocusSessionState | None = None
+            insights: list[DashboardInsight] = []
+            monitored_dates: set[date] = set()
+            if self._dashboard_data is not None:
+                seven_day_trend = self._dashboard_data.seven_day_trend(self._today)
+                monitored_dates = self._dashboard_data.monitored_dates()
+                monitored_dates.update(d.summary_date for d in snapshot.recent_days)
+                if snapshot.today is not None:
+                    monitored_dates.add(self._today)
             if snapshot.today is not None:
                 if self._dashboard_data is not None:
                     timeline = self._dashboard_data.timeline(self._today)
+                    rich_timeline = self._dashboard_data.rich_timeline(self._today)
+                    app_breakdown = self._dashboard_data.app_breakdown(self._today)
                 else:
                     timeline = [
                         (
@@ -162,6 +191,11 @@ class SnapshotWorker(QRunnable):
                         for obs in self._store.observations_for_date(self._today)
                     ]
                 analytics = self._analytics_engine.get_analytics_for_date(self._today)
+                if self._dashboard_data is not None:
+                    focus_session = self._dashboard_data.focus_session(self._today, analytics)
+                    insights = self._dashboard_data.build_insights(
+                        snapshot, analytics, seven_day_trend
+                    )
 
             duration_ms = (time.perf_counter() - started_at) * 1000.0
             logger.debug(
@@ -177,6 +211,12 @@ class SnapshotWorker(QRunnable):
                     analytics=analytics,
                     request_id=self._request_id,
                     duration_ms=duration_ms,
+                    rich_timeline=rich_timeline,
+                    app_breakdown=app_breakdown,
+                    seven_day_trend=seven_day_trend,
+                    focus_session=focus_session,
+                    insights=insights,
+                    monitored_dates=monitored_dates,
                 )
             )
         except Exception as e:
@@ -292,7 +332,9 @@ class ProductivityTrendWorker(QRunnable):
             trend = self._dashboard_data.get_productivity_trend(self._today, self._days)
             self._signals.productivity_trend_ready.emit(ProductivityTrendResult(trend))
         except Exception as e:
-            self._signals.error.emit(f"Productivity trend computation failed: {type(e).__name__}: {e}")
+            self._signals.error.emit(
+                f"Productivity trend computation failed: {type(e).__name__}: {e}"
+            )
 
 
 class RollingHistoryWorker(QRunnable):
@@ -341,6 +383,12 @@ class DashboardWorkerManager(QObject):
         self._current_today: date | None = None
         self._latest_timeline: list[tuple[str, str, float, bool]] = []
         self._latest_analytics: DailyAnalytics | None = None
+        self._latest_rich_timeline: list[TimelineEntry] = []
+        self._latest_app_breakdown: list[AppUsageSummary] = []
+        self._latest_seven_day_trend: list[SevenDayPoint] = []
+        self._latest_focus_session: FocusSessionState | None = None
+        self._latest_insights: list[DashboardInsight] = []
+        self._latest_monitored_dates: set[date] = set()
         self._last_refresh_duration_ms = 0.0
         self._last_refresh_started_at = 0.0
         self._throttle_ms = max(0, int(throttle_ms))
@@ -366,7 +414,9 @@ class DashboardWorkerManager(QObject):
         # Callbacks for UI updates
         self.on_snapshot_ready: Callable[..., None] | None = None
         self.on_analytics_ready: Callable[[DailyAnalytics | None, date], None] | None = None
-        self.on_timeline_ready: Callable[[list[tuple[str, str, float, bool]], date], None] | None = None
+        self.on_timeline_ready: (
+            Callable[[list[tuple[str, str, float, bool]], date], None] | None
+        ) = None
         self.on_category_trend_ready: Callable[[list[tuple[date, float]], str], None] | None = None
         self.on_productivity_trend_ready: Callable[[list[tuple[date, float]]], None] | None = None
         self.on_rolling_history_ready: Callable[[RollingHistory, date], None] | None = None
@@ -391,6 +441,30 @@ class DashboardWorkerManager(QObject):
     @property
     def latest_analytics(self) -> DailyAnalytics | None:
         return self._latest_analytics
+
+    @property
+    def latest_rich_timeline(self) -> list[TimelineEntry]:
+        return self._latest_rich_timeline
+
+    @property
+    def latest_app_breakdown(self) -> list[AppUsageSummary]:
+        return self._latest_app_breakdown
+
+    @property
+    def latest_seven_day_trend(self) -> list[SevenDayPoint]:
+        return self._latest_seven_day_trend
+
+    @property
+    def latest_focus_session(self) -> FocusSessionState | None:
+        return self._latest_focus_session
+
+    @property
+    def latest_insights(self) -> list[DashboardInsight]:
+        return self._latest_insights
+
+    @property
+    def latest_monitored_dates(self) -> set[date]:
+        return self._latest_monitored_dates
 
     @property
     def last_refresh_duration_ms(self) -> float:
@@ -529,6 +603,12 @@ class DashboardWorkerManager(QObject):
         self._current_snapshot = result.snapshot
         self._latest_timeline = result.timeline
         self._latest_analytics = result.analytics
+        self._latest_rich_timeline = result.rich_timeline
+        self._latest_app_breakdown = result.app_breakdown
+        self._latest_seven_day_trend = result.seven_day_trend
+        self._latest_focus_session = result.focus_session
+        self._latest_insights = result.insights
+        self._latest_monitored_dates = result.monitored_dates
         self._last_refresh_duration_ms = result.duration_ms
         self._refresh_in_progress = False
         if self.on_snapshot_ready:

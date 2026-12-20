@@ -318,3 +318,17 @@ Created architecture & planning deliverables:
 - Added `providers/openai_compat.py` (OpenAI, NVIDIA NIM, LM Studio, llama.cpp, custom OpenAI-compatible with graceful `response_format` fallback), `providers/gemini.py` (dedicated Gemini REST adapter using `x-goog-api-key` header), and `providers/registry.py` (`ProviderConfig`, `BUILTIN_PROVIDER_CONFIGS`, `build_provider_manager()`, `test_provider_connection()`).
 - Integrated settings/UI/pipeline across `core/config.py`, `intelligence/settings.py`, `intelligence/settings_store.py`, `intelligence/service.py`, `intelligence/settings_dialog.py`, `app/bootstrap.py`, and `.env.example` without dashboard redesign or weakening privacy gates.
 - Validated: provider core + adapter suite **`33/33 passed`**, live Ollama **`9/9`** (`40.56 s`), JS **`5/5`** (`232 ms`), Ruff on all Part 4 files **`All checks passed!`**, startup/shutdown **`rc=0`**, live DB unchanged (`user_version=2`, `38` obs, `2` summaries). Full offline run noted 1 external pre-existing failure (`PetWidgetTests::test_character_asset_has_transparent_background_and_opaque_subject`, missing `assets/monkey/monkey_idle.png`).
+
+
+---
+
+# PAWS AI — Day 2 / Part 5 Summary (Premium Productivity Dashboard)
+
+**Date:** 2026-12-20  
+**Status:** Complete. Full details in [docs/architecture/DAY2_PART5_DASHBOARD_REPORT.md](../architecture/DAY2_PART5_DASHBOARD_REPORT.md).
+
+- Checkpoint commit `fb71451` created cleanly for Part 4 (external deletion of `assets/monkey/monkey_idle.png` left unstaged).
+- Replaced 2,819-line `dashboard/window.py` + legacy `components.py` with modular `themes/`, `components/`, `pages/`, `goals.py` (`QSettings`, zero DB schema change), enhanced privacy-safe `data.py`, and async `workers.py`.
+- Visually verified across 7 rendered screenshots (`1440×900` Light/Dark/Empty/Activity/Insights/Privacy + `1024×680` Compact) using real Windows `Segoe UI` fonts, fixing overflow, dark contrast, chart clipping, widget ghosting, compact label clipping, and Qt `&` escaping.
+- Validated: JS **`5/5`**, Ruff **`All checks passed!` (0 errors)**, MyPy `dashboard/` **`24` minor errors (down from `63+` in `window.py` alone)**, startup/shutdown **`rc=0`**, live DB unchanged (`user_version=2`, `38` obs, `2` summaries).
+- **Not yet implemented (strict boundary):** semantic memory, new AI providers, cloud telemetry, DB schema changes.

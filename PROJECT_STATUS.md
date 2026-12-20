@@ -80,6 +80,17 @@ Zero source, test, config, or DB files modified. Completed architecture & planni
 
 ---
 
+## Day 2 / Part 5 Premium Productivity Dashboard Completed (2026-12-20)
+
+- **Git checkpoint committed:** `fb71451` (Day 2 Part 4 cloud & local provider adapters preserved cleanly; external `assets/monkey/monkey_idle.png` deletion left unstaged).
+- **Monolith replaced with modular package:** replaced 2,819-line `window.py` + legacy `components.py` with lean coordinator `window.py` + `themes/{tokens,light,dark}.py` + `components/{cards,metrics,charts,calendar_goals,navigation}.py` + `pages/{overview,activity,insights,memory,pet_studio,privacy}.py` + `goals.py` (`QSettings` persistence, zero SQLite schema changes) + enhanced privacy-safe `data.py` & async `workers.py`.
+- **Reference visual translation:** off-white canvas (`#F2F3F5`), `24px` white rounded cards, crisp black/white pill controls, dark `FocusSession` card (no OCR text), clipped capsule-pill 7-day trend chart with dashed missing-data markers, interactive `MiniMonthCalendarCard`, `DailyGoalsCard`, Light & Dark themes.
+- **Visual inspection performed:** rendered & inspected 7 real screenshots (`1440×900` Light/Dark/Empty/Activity/Insights/Privacy + `1024×680` Compact) using Windows `Segoe UI`; fixed horizontal overflow, dark contrast, chart clipping, widget ghosting, compact label clipping, and Qt `&` mnemonic escaping.
+- **Validation:** full offline suite **`300 passed, 2 skipped, 1 failed`** (`17` subtests; only failure is externally deleted `assets/monkey/monkey_idle.png`); JS **`5/5`**; Ruff on all Part 5 files **`All checks passed!` (0 errors)**; MyPy `dashboard/` reduced from **`63+` (`window.py` alone) → `24` minor errors across 23 files**; startup/shutdown **`rc=0`**; live DB (`user_version=2`, `38` obs, `2` summaries) unchanged.
+- See [docs/architecture/DAY2_PART5_DASHBOARD_REPORT.md](docs/architecture/DAY2_PART5_DASHBOARD_REPORT.md).
+
+---
+
 ## 2. Actual Architecture (As Built)
 
 Single Python 3.12 process (`python -m paws_ai` → `paws_ai/__main__.py` → `paws_ai.app.main`) with:
