@@ -6,15 +6,17 @@ import queue
 import sqlite3
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal
 
+from paws_ai.core.taxonomy import parse_model_category
 from paws_ai.intelligence.classification.analyzer import ProductivityAnalyzer
 from paws_ai.intelligence.classification.classifier import (
+    MAX_OCR_CHARS,
     ActivityClassifier,
     InvalidClassification,
 )
@@ -68,6 +70,133 @@ _CLASSIFICATION_CACHE_SECONDS = 600.0
 _MAX_CACHE_ENTRIES = 1_000
 _MODEL_MEMORY_RESERVE_BYTES = DEFAULT_SAFETY_RESERVE_BYTES
 _RECOVERY_CHECK_INTERVAL_SECONDS = 30.0
+_ALLOWED_MODEL_KEYS = frozenset(
+    {
+        "activity",
+        "confidence",
+        "evidence_fields",
+        "secondary_category",
+        "learning_mode",
+        "topic",
+        "reason",
+    }
+)
+_CATEGORY_ALIASES = {
+    "development": "coding",
+    "programming": "coding",
+    "software_development": "coding",
+    "study": "learning",
+    "education": "learning",
+    "tutorial": "learning",
+    "email": "communication",
+    "messaging": "communication",
+    "chat": "communication",
+    "video": "entertainment",
+    "music": "entertainment",
+    "media": "entertainment",
+    "web_browsing": "browsing",
+    "web": "browsing",
+    "social": "social_media",
+    "meeting": "meetings",
+    "job": "job_search",
+    "career": "job_search",
+    "admin": "administration",
+    "productivity": "administration",
+    "docs": "reading",
+    "documentation": "reading",
+    "analysis": "data_analysis",
+    "analytics": "data_analysis",
+    "debugging_testing": "debugging",
+    "testing": "debugging",
+}
+
+
+def _normalize_provider_payload(
+    payload: object,
+    observation: ActivityObservation,
+    *,
+    use_ocr: bool,
+) -> Mapping[str, object]:
+    """Normalize minor schema quirks emitted by small local/free LLMs."""
+    if not isinstance(payload, Mapping):
+        return {}
+    normalized: dict[str, object] = {}
+
+    raw_activity = payload.get("activity")
+    if raw_activity is None and "category" in payload:
+        raw_activity = payload.get("category")
+    if isinstance(raw_activity, str):
+        cleaned = raw_activity.strip().casefold().replace("-", "_").replace(" ", "_")
+        try:
+            normalized["activity"] = parse_model_category(cleaned).value
+        except ValueError:
+            normalized["activity"] = _CATEGORY_ALIASES.get(cleaned, raw_activity.strip())
+    elif raw_activity is not None:
+        normalized["activity"] = raw_activity
+
+    raw_confidence = payload.get("confidence")
+    if isinstance(raw_confidence, (int, float)) and not isinstance(raw_confidence, bool):
+        conf_val = float(raw_confidence)
+        if 1.0 < conf_val <= 100.0:
+            conf_val = conf_val / 100.0
+        normalized["confidence"] = conf_val
+    elif isinstance(raw_confidence, str):
+        cleaned_conf = raw_confidence.strip().rstrip("%")
+        try:
+            conf_val = float(cleaned_conf)
+            if 1.0 < conf_val <= 100.0 or raw_confidence.strip().endswith("%"):
+                conf_val = conf_val / 100.0
+            normalized["confidence"] = conf_val
+        except ValueError:
+            normalized["confidence"] = raw_confidence
+    elif raw_confidence is not None:
+        normalized["confidence"] = raw_confidence
+
+    available = {
+        "application": bool(observation.application[:200].strip()),
+        "domain": bool(observation.domain[:200].strip()),
+        "window_title": bool(observation.window_title[:500].strip()),
+        "ocr_text": bool(
+            use_ocr
+            and not observation.ocr_suppressed_sensitive
+            and observation.ocr_text
+            and observation.ocr_text[:MAX_OCR_CHARS].strip()
+        ),
+    }
+    raw_evidence = payload.get("evidence_fields")
+    if raw_evidence is None and "evidence" in payload:
+        raw_evidence = payload.get("evidence")
+    if isinstance(raw_evidence, str):
+        raw_evidence = [raw_evidence]
+    if isinstance(raw_evidence, list):
+        mapped: list[str] = []
+        for item in raw_evidence:
+            if not isinstance(item, str):
+                continue
+            token = item.strip().casefold().replace(" ", "_")
+            if token in available and available[token] and token not in mapped:
+                mapped.append(token)
+        if not mapped and normalized.get("activity") not in {None, "", "unknown"}:
+            if available["window_title"]:
+                mapped.append("window_title")
+            elif available["ocr_text"]:
+                mapped.append("ocr_text")
+        normalized["evidence_fields"] = mapped[:3]
+    elif normalized.get("activity") not in {None, "", "unknown"}:
+        if available["window_title"]:
+            normalized["evidence_fields"] = ["window_title"]
+        elif available["ocr_text"]:
+            normalized["evidence_fields"] = ["ocr_text"]
+        else:
+            normalized["evidence_fields"] = []
+    elif normalized.get("activity") == "unknown":
+        normalized["evidence_fields"] = []
+
+    for key in ("secondary_category", "learning_mode", "topic", "reason"):
+        if key in payload and key in _ALLOWED_MODEL_KEYS and isinstance(payload[key], str):
+            normalized[key] = payload[key]
+
+    return normalized
 
 
 class ActivityIntelligenceController(QObject):
@@ -898,13 +1027,23 @@ class ActivityIntelligenceController(QObject):
                 if active_prov is not None and not active_prov.capabilities.local_execution
                 else ClassificationSource.LOCAL_MODEL
             )
-            result = self._classifier.from_model_response(
+            normalized_payload = _normalize_provider_payload(
                 response_payload,
+                observation,
+                use_ocr=preferences.ocr_classification_enabled,
+            )
+            result = self._classifier.from_model_response(
+                normalized_payload,
                 observation,
                 confidence_threshold=preferences.confidence_threshold,
                 use_ocr=preferences.ocr_classification_enabled,
                 source=model_source,
             )
+            if (
+                result.category is ActivityCategory.UNKNOWN
+                and fallback.category is not ActivityCategory.UNKNOWN
+            ):
+                result = fallback
             self._success_count += 1
             rel_state = (
                 self._provider_manager.reliability_state(active_provider_id)

@@ -247,6 +247,140 @@ class ContextAwareClassificationTests(unittest.TestCase):
         )
         self.assertIs(meeting.category, ActivityCategory.MEETINGS)
 
+    def test_real_world_patterns_are_classified_with_clean_labels(self) -> None:
+        cases = [
+            (
+                _obs(app="PAWS AI", title="PAWS AI — Productivity Dashboard"),
+                ActivityCategory.ADMINISTRATION,
+                "PAWS AI — Productivity dashboard",
+            ),
+            (
+                _obs(
+                    app="chrome.exe",
+                    title="Mumbai Tech Internship Search - Google Gemini - Google Chrome",
+                ),
+                ActivityCategory.JOB_SEARCH,
+                "Gemini — Job search",
+            ),
+            (
+                _obs(
+                    app="chrome.exe",
+                    title="jobs in mumbai - YouTube - Google Chrome",
+                ),
+                ActivityCategory.JOB_SEARCH,
+                "YouTube — Job search",
+            ),
+            (
+                _obs(app="chrome.exe", title="Google Maps - Google Chrome"),
+                ActivityCategory.BROWSING,
+                "Google Maps — Navigation",
+            ),
+            (
+                _obs(app="chrome.exe", title="Mumbai Startup Map - Google Chrome"),
+                ActivityCategory.RESEARCH,
+                "Web — Market research",
+            ),
+            (
+                _obs(
+                    app="chrome.exe",
+                    title="EatClub | India's Highest Rated Food Delivery App - Google Chrome",
+                ),
+                ActivityCategory.BROWSING,
+                "EatClub — Shopping & delivery",
+            ),
+            (
+                _obs(
+                    app="chrome.exe",
+                    title="2787+ 1 BHK for Rent Near IIT Bombay - Google Chrome",
+                ),
+                ActivityCategory.BROWSING,
+                "Web — Property search",
+            ),
+            (
+                _obs(
+                    app="chrome.exe",
+                    title="Wingify | Digital Experience Optimization - Google Chrome",
+                ),
+                ActivityCategory.BROWSING,
+                "Web — Browsing",
+            ),
+            (
+                _obs(app="chrome.exe", title="Sunday Evening Vlog Recap - YouTube - Google Chrome"),
+                ActivityCategory.ENTERTAINMENT,
+                "YouTube — Entertainment",
+            ),
+            (
+                _obs(app="chrome.exe", title="Random Clips 2026 - YouTube - Google Chrome"),
+                ActivityCategory.ENTERTAINMENT,
+                "YouTube — Video",
+            ),
+            (
+                _obs(app="ChatGPT Classic.exe", title="Weekend trip itinerary planning"),
+                ActivityCategory.RESEARCH,
+                "ChatGPT — AI research",
+            ),
+            (
+                _obs(app="vlc.exe", title="Planet Earth II - VLC media player"),
+                ActivityCategory.ENTERTAINMENT,
+                "vlc.exe — Media",
+            ),
+            (
+                _obs(app="Acrobat.exe", title="Annual Report.pdf - Adobe Acrobat"),
+                ActivityCategory.READING,
+                "Acrobat.exe — Document reading",
+            ),
+            (
+                _obs(app="excel.exe", title="Q4 Budget.xlsx - Excel"),
+                ActivityCategory.DATA_ANALYSIS,
+                "excel.exe — Spreadsheets",
+            ),
+        ]
+        for obs, expected_cat, expected_label in cases:
+            with self.subTest(title=obs.window_title):
+                res = self.classifier.classify_rules(obs)
+                self.assertIs(res.category, expected_cat)
+                self.assertEqual(res.activity_label, expected_label)
+                # Ensure raw unique tokens from titles aren't leaked into labels/reasons
+                if "Wingify" in obs.window_title:
+                    self.assertNotIn("Wingify", res.activity_label)
+                    self.assertNotIn("Wingify", res.reason)
+                if "2787+" in obs.window_title:
+                    self.assertNotIn("2787+", res.activity_label)
+
+    def test_bare_titles_remain_unknown(self) -> None:
+        bare_cases = [
+            _obs(app="msedge.exe", title="YouTube - Microsoft Edge"),
+            _obs(app="msedge.exe", title="New Tab - Microsoft Edge"),
+            _obs(app="chrome.exe", title=""),
+            _obs(app="ChatGPT Classic.exe", title="ChatGPT"),
+            _obs(app="ChatGPT Classic.exe", title="Gemini"),
+            _obs(app="WindowsTerminal.exe", title="PowerShell", ocr=None),
+        ]
+        for obs in bare_cases:
+            with self.subTest(app=obs.application, title=obs.window_title):
+                res = self.classifier.classify_rules(obs)
+                self.assertIs(res.category, ActivityCategory.UNKNOWN)
+
+    def test_model_response_populates_domain_and_privacy_safe_label(self) -> None:
+        obs = _obs(
+            app="chrome.exe",
+            title="Secret Private Doc Title - docs.google.com - Google Chrome",
+        )
+        parsed = self.classifier.from_model_response(
+            {
+                "activity": "writing",
+                "confidence": 0.9,
+                "evidence_fields": ["window_title"],
+                "topic": "Technical Spec",
+                "reason": "Editing a document.",
+            },
+            obs,
+            confidence_threshold=0.70,
+        )
+        self.assertEqual(parsed.domain, "docs.google.com")
+        self.assertEqual(parsed.activity_label, "Google Docs — Technical Spec")
+        self.assertNotIn("Secret Private Doc Title", parsed.activity_label)
+
 
 if __name__ == "__main__":
     unittest.main()

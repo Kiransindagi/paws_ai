@@ -1,12 +1,14 @@
 import json
 import math
 import sqlite3
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
+from paws_ai.monitoring.capture.app_identity import resolve_application_identity
 from paws_ai.monitoring.models import ActivityObservation
 
 _SCHEMA_VERSION = 5
@@ -279,6 +281,136 @@ class ActivityStore:
                 ),
             )
             return cursor.rowcount == 1
+
+    def reclassify_unknown_observations(
+        self,
+        classifier_fn: Callable[[ActivityObservation], Any],
+        *,
+        limit: int = 1000,
+    ) -> int:
+        """Re-evaluate stale rule-based ``unknown`` observations with updated rules.
+
+        Preserves idle, sensitive-OCR-suppressed, and empty-title rows untouched.
+        Never copies raw window titles into ``activity_label`` or evidence.
+        """
+        bounded_limit = max(1, min(int(limit), 5000))
+        with self._connect(write=False) as connection:
+            rows = connection.execute(
+                """
+                SELECT id, observed_at_utc, application, process_name, window_title,
+                       ocr_text, activity_category, confidence, ocr_confidence,
+                       duration_seconds, is_idle, screen_changed,
+                       ocr_suppressed_sensitive, classification_source,
+                       classification_reason, classification_evidence,
+                       secondary_category, learning_mode, topic,
+                       process_id, domain, page_title, browser_context_source,
+                       activity_label
+                FROM activity_observations
+                WHERE activity_category = 'unknown'
+                  AND classification_source = 'rules'
+                  AND is_idle = 0
+                  AND ocr_suppressed_sensitive = 0
+                  AND TRIM(window_title) != ''
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (bounded_limit,),
+            ).fetchall()
+
+        if not rows:
+            return 0
+
+        updates: list[tuple[object, ...]] = []
+        for row in rows:
+            raw_ev = row["classification_evidence"]
+            try:
+                parsed_ev = json.loads(raw_ev) if raw_ev else []
+                evidence = (
+                    tuple(str(item) for item in parsed_ev if isinstance(item, str))
+                    if isinstance(parsed_ev, list)
+                    else ()
+                )
+            except (TypeError, ValueError):
+                evidence = ()
+            obs = ActivityObservation(
+                observed_at=datetime.fromisoformat(row["observed_at_utc"]),
+                application=row["application"],
+                process_name=row["process_name"],
+                window_title=row["window_title"],
+                ocr_text=row["ocr_text"],
+                activity_category=row["activity_category"],
+                confidence=row["confidence"],
+                ocr_confidence=row["ocr_confidence"],
+                duration_seconds=row["duration_seconds"],
+                is_idle=bool(row["is_idle"]),
+                screen_changed=bool(row["screen_changed"]),
+                ocr_suppressed_sensitive=bool(row["ocr_suppressed_sensitive"]),
+                classification_source=row["classification_source"] or "rules",
+                classification_reason=row["classification_reason"] or "",
+                classification_evidence=evidence,
+                secondary_category=row["secondary_category"] or "",
+                learning_mode=row["learning_mode"] or "",
+                topic=row["topic"] or "",
+                process_id=int(row["process_id"] or 0),
+                domain=row["domain"] or "",
+                page_title=row["page_title"] or "",
+                browser_context_source=row["browser_context_source"] or "",
+                activity_label=row["activity_label"] or "",
+            )
+            result = classifier_fn(obs)
+            cat_value = result.category.value
+            if cat_value == "unknown":
+                continue
+
+            current_app = (row["application"] or "").strip()
+            proc_name = (row["process_name"] or current_app).strip()
+            new_app = current_app
+            if not current_app or current_app.casefold().endswith(".exe"):
+                new_app = resolve_application_identity(
+                    proc_name,
+                    window_title=row["window_title"] or "",
+                )
+            clean_domain = (result.domain or obs.domain or "").strip().casefold()[:200]
+            evidence_json = json.dumps(list(result.evidence[:8]), ensure_ascii=True)
+            updates.append(
+                (
+                    new_app,
+                    cat_value,
+                    float(result.confidence),
+                    result.reason.strip()[:300],
+                    evidence_json,
+                    result.secondary_category.strip()[:64],
+                    result.learning_mode.strip()[:32],
+                    result.topic.strip()[:80],
+                    clean_domain,
+                    clean_domain,
+                    result.activity_label.strip()[:160],
+                    int(row["id"]),
+                )
+            )
+
+        if not updates:
+            return 0
+
+        with self._connect() as connection:
+            connection.executemany(
+                """
+                UPDATE activity_observations
+                SET application = ?,
+                    activity_category = ?,
+                    confidence = ?,
+                    classification_reason = ?,
+                    classification_evidence = ?,
+                    secondary_category = ?,
+                    learning_mode = ?,
+                    topic = ?,
+                    domain = CASE WHEN ? != '' THEN ? ELSE domain END,
+                    activity_label = ?
+                WHERE id = ?
+                """,
+                updates,
+            )
+        return len(updates)
 
     def recover_unfinished_jobs(self, today: date, now: datetime) -> None:
         now_text = self._utc_text(now)

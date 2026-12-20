@@ -198,7 +198,18 @@ def _run_app(_instance_guard: SingleInstanceGuard) -> int:
     monitoring_settings = resolve_retention_settings(settings, retention_settings_store.load())
     from paws_ai.intelligence.memory.service import SemanticMemoryService
 
-    analytics_engine = AnalyticsEngine(ActivityStore(settings.activity_database_path))
+    analytics_store = ActivityStore(settings.activity_database_path)
+    try:
+        from paws_ai.intelligence.classification.classifier import ActivityClassifier
+
+        backfilled = analytics_store.reclassify_unknown_observations(
+            ActivityClassifier().classify_rules
+        )
+        if backfilled:
+            logger.info("Reclassified %d historical unknown observation(s).", backfilled)
+    except Exception:
+        logger.warning("Could not backfill historical unknown observations.", exc_info=True)
+    analytics_engine = AnalyticsEngine(analytics_store)
     memory_service = SemanticMemoryService(
         ActivityStore(settings.activity_database_path),
         get_preferences=lambda: resolve_local_ai_settings(

@@ -728,6 +728,149 @@ class RealtimeActivityIntelligenceTests(unittest.TestCase):
         ctrl.shutdown()
         time.sleep(0.05)
 
+    def test_21_provider_payload_normalization_and_fallback_retention(self) -> None:
+        from paws_ai.intelligence.models import ActivityClassification, ClassificationSource
+        from paws_ai.intelligence.providers.ollama import (
+            InferenceResponse,
+            LocalModel,
+            RuntimeStatus,
+        )
+        from paws_ai.intelligence.service import (
+            ActivityIntelligenceController,
+            _normalize_provider_payload,
+        )
+        from paws_ai.intelligence.settings import LocalAISettings
+
+        obs = _obs(
+            app="Google Chrome",
+            process_name="chrome.exe",
+            title="Wingify | Digital Experience Optimization - Google Chrome",
+        )
+        normalized = _normalize_provider_payload(
+            {
+                "category": "development",
+                "confidence": 85,
+                "evidence": ["window_title"],
+                "extra_model_field": "ignored",
+            },
+            obs,
+            use_ocr=False,
+        )
+        self.assertEqual(normalized["activity"], "coding")
+        self.assertAlmostEqual(float(normalized["confidence"]), 0.85)
+        self.assertEqual(normalized["evidence_fields"], ["window_title"])
+        self.assertNotIn("extra_model_field", normalized)
+
+        # Ensure _try_local_model retains non-UNKNOWN fallback when model returns unknown
+        class _UnknownProvider:
+            def check_runtime(self) -> RuntimeStatus:
+                return RuntimeStatus(True, "test", (LocalModel("local:small", 1_000),))
+
+            def chat_json(self, *_args, **_kwargs) -> InferenceResponse:
+                return InferenceResponse(
+                    {"activity": "unknown", "confidence": 0.2, "evidence_fields": []},
+                    0.01,
+                )
+
+            def cancel_current_request(self) -> None:
+                pass
+
+        ctrl = ActivityIntelligenceController(
+            self.db_path,
+            LocalAISettings(
+                local_ai_enabled=True,
+                model_name="local:small",
+                activity_insights_enabled=False,
+            ),
+            provider=_UnknownProvider(),
+            memory_probe=lambda: 10**12,
+        )
+        try:
+            ctrl._runtime_status = RuntimeStatus(
+                True, "test", (LocalModel("local:small", 1_000),)
+            )
+            fallback = ActivityClassification(
+                ActivityCategory.BROWSING,
+                0.62,
+                "Identifiable web page.",
+                ("role:browser",),
+                ClassificationSource.RULES,
+                activity_label="Web — Browsing",
+            )
+            retained = ctrl._try_local_model(obs, fallback, ctrl._preferences_snapshot()[0], 0)
+            self.assertIs(retained.category, ActivityCategory.BROWSING)
+            self.assertEqual(retained.activity_label, "Web — Browsing")
+        finally:
+            ctrl.shutdown()
+
+    def test_22_reclassify_unknown_observations_upgrades_stale_rows_safely(self) -> None:
+        from dataclasses import replace as _replace
+
+        # 1. Stale rule-based unknown row that should upgrade
+        self.store.add_observation(
+            _replace(
+                _obs(
+                    offset_seconds=0,
+                    app="chrome.exe",
+                    process_name="chrome.exe",
+                    title="Mumbai Tech Internship Search - Google Gemini - Google Chrome",
+                ),
+                activity_category="unknown",
+                classification_source="rules",
+            )
+        )
+        # 2. Bare empty title row that must stay unknown
+        self.store.add_observation(
+            _replace(
+                _obs(
+                    offset_seconds=60,
+                    app="chrome.exe",
+                    process_name="chrome.exe",
+                    title="",
+                ),
+                activity_category="unknown",
+                classification_source="rules",
+            )
+        )
+        # 3. Sensitive OCR suppressed row that must stay unknown
+        self.store.add_observation(
+            _replace(
+                _obs(
+                    offset_seconds=120,
+                    app="chrome.exe",
+                    process_name="chrome.exe",
+                    title="Google Maps - Google Chrome",
+                    suppressed=True,
+                ),
+                activity_category="unknown",
+                classification_source="rules",
+            )
+        )
+        # 4. Bare YouTube row that must stay unknown
+        self.store.add_observation(
+            _replace(
+                _obs(
+                    offset_seconds=180,
+                    app="msedge.exe",
+                    process_name="msedge.exe",
+                    title="YouTube - Microsoft Edge",
+                ),
+                activity_category="unknown",
+                classification_source="rules",
+            )
+        )
+
+        upgraded = self.store.reclassify_unknown_observations(self.classifier.classify_rules)
+        self.assertEqual(upgraded, 1)
+
+        rows = self.store.observations_for_date(TODAY)
+        self.assertEqual(rows[0].application, "Google Chrome")
+        self.assertEqual(rows[0].activity_category, "job_search")
+        self.assertEqual(rows[0].activity_label, "Gemini — Job search")
+        self.assertEqual(rows[1].activity_category, "unknown")
+        self.assertEqual(rows[2].activity_category, "unknown")
+        self.assertEqual(rows[3].activity_category, "unknown")
+
 
 if __name__ == "__main__":
     unittest.main()

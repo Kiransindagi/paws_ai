@@ -29,6 +29,8 @@ from paws_ai.intelligence.analytics.engine import (
 )
 from paws_ai.intelligence.coaching import CoachReport, build_coach_report
 from paws_ai.intelligence.learning import LearningReport, LearningTracker
+from paws_ai.monitoring.browser.models import site_display_name
+from paws_ai.monitoring.capture.app_identity import resolve_application_identity
 from paws_ai.monitoring.models import ActivityObservation
 from paws_ai.storage.database import ActivityStore
 
@@ -153,6 +155,17 @@ class DashboardInsight:
     basis: InsightBasis
     tone: InsightTone = "neutral"
     evidence_ref: str = ""
+
+
+def _friendly_app_display(application: str, process_name: str, window_title: str = "") -> str:
+    app = application.strip()
+    proc = process_name.strip()
+    if app and not app.casefold().endswith(".exe"):
+        return app
+    candidate = proc or app
+    if candidate:
+        return resolve_application_identity(candidate, window_title=window_title)
+    return "Unknown app"
 
 
 def _source_label(source: str, is_idle: bool) -> str:
@@ -342,7 +355,7 @@ class DashboardData:
             last = items[-1]
             cat = normalize_stored_category(first.activity_category)
             bucket = "idle" if first.is_idle else classify_productivity(cat)
-            app = first.application.strip() or first.process_name.strip() or "Unknown app"
+            app = _friendly_app_display(first.application, first.process_name, first.window_title)
             src = first.classification_source.strip() or "rules"
             domain = first.domain.strip().casefold() or None
             total_dur = sum(max(0.0, float(o.duration_seconds)) for o in items)
@@ -358,7 +371,10 @@ class DashboardData:
             end_time_str = (
                 end_local.strftime("%H:%M") if (len(items) > 1 or total_dur >= 60.0) else ""
             )
-            safe_label = first.activity_label.strip() or (f"{app} ({domain})" if domain else "")
+            cat_lbl = "Idle" if first.is_idle else category_label(cat)
+            safe_label = first.activity_label.strip() or (
+                f"{site_display_name(domain)} — {cat_lbl}" if domain else ""
+            )
             entries.append(
                 TimelineEntry(
                     time_str=start_local.strftime("%H:%M"),
@@ -386,7 +402,7 @@ class DashboardData:
 
         for obs in rows:
             cat = normalize_stored_category(obs.activity_category)
-            app = obs.application.strip() or obs.process_name.strip() or "Unknown app"
+            app = _friendly_app_display(obs.application, obs.process_name, obs.window_title)
             key: tuple[object, ...] = (
                 app.casefold(),
                 obs.domain.strip().casefold(),
@@ -551,14 +567,16 @@ class DashboardData:
             )
 
         latest = rows[-1]
-        latest_app = latest.application.strip() or latest.process_name.strip() or "Unknown app"
+        latest_app = _friendly_app_display(
+            latest.application, latest.process_name, latest.window_title
+        )
         latest_cat = normalize_stored_category(latest.activity_category)
         latest_cat_label = "Idle" if latest.is_idle else category_label(latest_cat)
 
         # Accumulate contiguous trailing duration for the same app & idle state.
         session_seconds = 0.0
         for obs in reversed(rows):
-            app = obs.application.strip() or obs.process_name.strip() or "Unknown app"
+            app = _friendly_app_display(obs.application, obs.process_name, obs.window_title)
             if obs.is_idle != latest.is_idle or app != latest_app:
                 break
             session_seconds += max(0.0, float(obs.duration_seconds))

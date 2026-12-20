@@ -424,17 +424,121 @@ _MEETING_CUES = (
 _JOB_SEARCH_CUES = (
     "job opening",
     "job search",
+    "jobs in ",
+    "job portal",
+    "job listing",
     "linkedin jobs",
+    "internship",
+    "internships",
+    "hiring",
+    "naukri",
+    "internshala",
+    "wellfound",
     "indeed",
     "glassdoor",
     "greenhouse",
     "lever.co",
     "career opportunities",
     "resume builder",
+    "resume",
+    "cover letter",
+    "placement",
     "application status",
     "interview scheduled",
     "apply now",
     "careers",
+)
+_PLANNING_DOMAINS = (
+    "calendar.google.com",
+    "drive.google.com",
+    "trello.com",
+    "asana.com",
+    "jira.atlassian.com",
+    "linear.app",
+)
+_MAPS_CUES = (
+    "google maps",
+    "maps.google",
+    "openstreetmap",
+    "directions",
+)
+_MARKET_RESEARCH_CUES = (
+    "startup map",
+    "startups",
+    "crunchbase",
+    "product hunt",
+    "y combinator",
+)
+_PROPERTY_SEARCH_CUES = (
+    "for rent",
+    "1 bhk",
+    "2 bhk",
+    "3 bhk",
+    "bhk",
+    "apartment",
+    "floor plan",
+    "real estate",
+    "magicbricks",
+    "99acres",
+    "nobroker",
+    "housing.com",
+    "zillow",
+)
+_SHOPPING_CUES = (
+    "food delivery",
+    "eatclub",
+    "swiggy",
+    "zomato",
+    "uber eats",
+    "doordash",
+    "amazon",
+    "flipkart",
+    "myntra",
+    "shopping cart",
+    "order online",
+)
+_BLOG_READING_DOMAINS = (
+    "medium.com",
+    "substack.com",
+    "dev.to",
+    "news.ycombinator.com",
+)
+_BLOG_READING_CUES = (
+    "techcrunch",
+    "the verge",
+    "blog",
+    "article",
+)
+_MEDIA_PLAYER_APPS = frozenset(
+    {
+        "vlc.exe",
+        "spotify.exe",
+        "wmplayer.exe",
+        "microsoft.media.player.exe",
+    }
+)
+_PDF_VIEWER_APPS = frozenset(
+    {
+        "acrobat.exe",
+        "acrord32.exe",
+        "sumatrapdf.exe",
+        "foxitpdfreader.exe",
+    }
+)
+_NOTE_EDITOR_APPS = frozenset(
+    {
+        "notepad.exe",
+        "notepad++.exe",
+    }
+)
+_YOUTUBE_STRIP_RE = re.compile(
+    r"(?:^\s*youtube\s*[-—|:·]?\s*|\s*[-—|:·]?\s*youtube\s*$)",
+    re.IGNORECASE,
+)
+_AI_STRIP_RE = re.compile(
+    r"(?:^\s*(?:google\s+gemini|gemini|chatgpt\s+classic|chatgpt|claude|perplexity)\s*[-—|:·]?\s*"
+    r"|\s*[-—|:·]?\s*(?:google\s+gemini|gemini|chatgpt\s+classic|chatgpt|claude|perplexity)\s*$)",
+    re.IGNORECASE,
 )
 _WRITING_CUES = (
     "google docs",
@@ -597,6 +701,8 @@ def _detect_platform(title_lower: str, domain: str) -> str:
         return "claude"
     if "gemini" in title_lower or "gemini.google.com" in domain:
         return "gemini"
+    if "perplexity" in title_lower or "perplexity.ai" in domain:
+        return "perplexity"
     if any(p in title_lower for p in ("coursera", "udemy", "edx", "khan academy", "freecodecamp")):
         return "course_platform"
     if "wikipedia" in title_lower or "wikipedia.org" in domain:
@@ -665,6 +771,36 @@ def _resolve_site_name(signals: ObservationSignals, fallback: str) -> str:
         ("chatgpt", "ChatGPT"),
         ("claude", "Claude"),
         ("gemini", "Gemini"),
+        ("perplexity", "Perplexity"),
+        ("google maps", "Google Maps"),
+        ("openstreetmap", "OpenStreetMap"),
+        ("eatclub", "EatClub"),
+        ("swiggy", "Swiggy"),
+        ("zomato", "Zomato"),
+        ("flipkart", "Flipkart"),
+        ("myntra", "Myntra"),
+        ("amazon", "Amazon"),
+        ("magicbricks", "MagicBricks"),
+        ("99acres", "99acres"),
+        ("nobroker", "NoBroker"),
+        ("housing.com", "Housing.com"),
+        ("zillow", "Zillow"),
+        ("naukri", "Naukri"),
+        ("internshala", "Internshala"),
+        ("wellfound", "Wellfound"),
+        ("indeed", "Indeed"),
+        ("glassdoor", "Glassdoor"),
+        ("medium", "Medium"),
+        ("substack", "Substack"),
+        ("hacker news", "Hacker News"),
+        ("google calendar", "Google Calendar"),
+        ("google drive", "Google Drive"),
+        ("google sheets", "Google Sheets"),
+        ("google slides", "Google Slides"),
+        ("trello", "Trello"),
+        ("asana", "Asana"),
+        ("jira", "Jira"),
+        ("linear", "Linear"),
         ("coursera", "Coursera"),
         ("udemy", "Udemy"),
         ("khan academy", "Khan Academy"),
@@ -682,6 +818,16 @@ def _infer_topic(combined_lower: str) -> str:
         if any(cue in combined_lower for cue in cues):
             return label
     return ""
+
+
+def _strip_subject(title_lower: str, pattern: re.Pattern[str]) -> str:
+    cleaned = title_lower.strip()
+    for _ in range(2):
+        updated = pattern.sub("", cleaned).strip(" -—|:·")
+        if updated == cleaned:
+            break
+        cleaned = updated
+    return cleaned
 
 
 def _any_cue(text: str, cues: tuple[str, ...]) -> bool:
@@ -760,6 +906,26 @@ def classify_with_context(
     elif app_short.casefold() == "windowsterminal.exe":
         app_short = "Windows Terminal"
 
+    # 0. PAWS AI self-recognition (own dashboard & settings dialogs, never IDEs/browsers)
+    if (
+        signals.app_role not in {"ide", "browser", "terminal"}
+        and "paws ai" in signals.title_lower
+        and (
+            signals.process_lower in {"pythonw.exe", "python.exe", "paws ai", "paws_ai"}
+            or signals.title_lower.startswith("paws ai")
+        )
+    ):
+        return ActivityClassification(
+            category=ActivityCategory.ADMINISTRATION,
+            confidence=0.84,
+            reason="PAWS AI productivity dashboard or settings window detected.",
+            evidence=("app:paws_ai", "source:window_title"),
+            source=ClassificationSource.RULES,
+            secondary_category="productivity_review",
+            topic="Productivity Review",
+            activity_label="PAWS AI — Productivity dashboard",
+        )
+
     # 1. Explicit video / YouTube disambiguation (NEVER classify YouTube by domain alone)
     if signals.platform == "youtube":
         yt_domain = signals.domain or "youtube.com"
@@ -777,6 +943,18 @@ def classify_with_context(
                 domain=yt_domain,
                 activity_label=f"YouTube — {label_topic}",
             )
+        if _any_cue(combined, _JOB_SEARCH_CUES):
+            return ActivityClassification(
+                category=ActivityCategory.JOB_SEARCH,
+                confidence=0.84,
+                reason=f"Job search cues detected on YouTube via {browser_src}.",
+                evidence=(f"domain:{yt_domain}", f"source:{browser_src}", "cues:job_search"),
+                source=ClassificationSource.RULES,
+                secondary_category="career_search",
+                topic="Career & Internships",
+                domain=yt_domain,
+                activity_label="YouTube — Job search",
+            )
         if _any_cue(combined, _ENTERTAINMENT_CUES):
             is_music = _any_cue(combined, _MUSIC_CUES)
             return ActivityClassification(
@@ -792,6 +970,21 @@ def classify_with_context(
                 secondary_category="music" if is_music else "video",
                 domain=yt_domain,
                 activity_label="YouTube — Music" if is_music else "YouTube — Entertainment",
+            )
+        yt_subject = _strip_subject(signals.title_lower, _YOUTUBE_STRIP_RE)
+        if len(yt_subject) >= 3 and yt_subject not in _GENERIC_WINDOW_TITLES:
+            return ActivityClassification(
+                category=ActivityCategory.ENTERTAINMENT,
+                confidence=0.62,
+                reason=(
+                    f"YouTube video title detected via {browser_src}; "
+                    "eligible for AI refinement."
+                ),
+                evidence=(f"domain:{yt_domain}", f"source:{browser_src}"),
+                source=ClassificationSource.RULES,
+                secondary_category="video",
+                domain=yt_domain,
+                activity_label="YouTube — Video",
             )
         return None  # Bare YouTube or ambiguous title -> Stage C/D or Unknown
 
@@ -894,17 +1087,34 @@ def classify_with_context(
 
     # 6. Job search (check before generic LinkedIn social classification)
     if _any_cue(combined, _JOB_SEARCH_CUES):
+        site_name = _resolve_site_name(signals, "")
         return ActivityClassification(
             category=ActivityCategory.JOB_SEARCH,
             confidence=0.84,
             reason=f"Job search cues detected in {source_tag}.",
             evidence=(f"source:{source_tag}", "cues:job_search"),
             source=ClassificationSource.RULES,
+            secondary_category="career_search",
+            topic="Career & Internships",
+            domain=signals.domain,
+            activity_label=f"{site_name} — Job search" if site_name else "Job search",
         )
 
-    # 7. AI-assisted learning / debugging / development
-    if signals.app_role == "ai_assistant" or signals.platform in {"chatgpt", "claude", "gemini"}:
-        ai_name = _resolve_site_name(signals, app_short)
+    # 7. AI-assisted learning / debugging / development / research
+    if signals.app_role == "ai_assistant" or signals.platform in {
+        "chatgpt",
+        "claude",
+        "gemini",
+        "perplexity",
+    }:
+        ai_default = app_short
+        if "chatgpt" in signals.process_lower:
+            ai_default = "ChatGPT"
+        elif "claude" in signals.process_lower:
+            ai_default = "Claude"
+        elif "gemini" in signals.process_lower:
+            ai_default = "Gemini"
+        ai_name = _resolve_site_name(signals, ai_default)
         if _any_cue(combined, _DEBUGGING_CUES):
             return ActivityClassification(
                 category=ActivityCategory.DEBUGGING,
@@ -930,6 +1140,49 @@ def classify_with_context(
                 topic=signals.topic or "AI-Assisted Learning",
                 domain=signals.domain,
                 activity_label=f"{ai_name} — Learning",
+            )
+        if _any_cue(combined, _WRITING_CUES):
+            return ActivityClassification(
+                category=ActivityCategory.WRITING,
+                confidence=0.80,
+                reason=f"AI-assisted writing cues detected in {source_tag}.",
+                evidence=("role:ai_assistant", f"source:{source_tag}", "cues:writing"),
+                source=ClassificationSource.RULES,
+                secondary_category="ai_assisted_writing",
+                learning_mode="active",
+                topic=signals.topic or "Writing",
+                domain=signals.domain,
+                activity_label=f"{ai_name} — Writing",
+            )
+        if _any_cue(combined, _DATA_ANALYSIS_CUES):
+            return ActivityClassification(
+                category=ActivityCategory.DATA_ANALYSIS,
+                confidence=0.80,
+                reason=f"AI-assisted data analysis cues detected in {source_tag}.",
+                evidence=("role:ai_assistant", f"source:{source_tag}", "cues:data_analysis"),
+                source=ClassificationSource.RULES,
+                secondary_category="ai_assisted_analysis",
+                learning_mode="active",
+                topic=signals.topic or "Data Analysis",
+                domain=signals.domain,
+                activity_label=f"{ai_name} — Data analysis",
+            )
+        ai_subject = _strip_subject(signals.title_lower, _AI_STRIP_RE)
+        if len(ai_subject) >= 3 and ai_subject not in _GENERIC_WINDOW_TITLES:
+            return ActivityClassification(
+                category=ActivityCategory.RESEARCH,
+                confidence=0.68,
+                reason=(
+                    f"AI assistant conversation detected via {browser_src}; "
+                    "eligible for AI refinement."
+                ),
+                evidence=("role:ai_assistant", f"source:{browser_src}"),
+                source=ClassificationSource.RULES,
+                secondary_category="ai_assisted_research",
+                learning_mode="active",
+                topic=signals.topic or "AI Research",
+                domain=signals.domain,
+                activity_label=f"{ai_name} — AI research",
             )
         return None  # Bare ChatGPT / generic title -> Stage C or Unknown
 
@@ -1230,9 +1483,209 @@ def classify_with_context(
             activity_label="Wikipedia — Reading",
         )
 
+    # 18b. Planning & project management tools
+    if any(d in signals.domain for d in _PLANNING_DOMAINS) and (
+        signals.has_meaningful_title or signals.has_ocr
+    ):
+        site_name = _resolve_site_name(signals, "Planning")
+        return ActivityClassification(
+            category=ActivityCategory.ADMINISTRATION,
+            confidence=0.80,
+            reason=f"Planning and project management tool detected via {browser_src}.",
+            evidence=(f"domain:{signals.domain}", f"source:{browser_src}"),
+            source=ClassificationSource.RULES,
+            secondary_category="planning",
+            topic=signals.topic or "Planning & Tasks",
+            domain=signals.domain,
+            activity_label=f"{site_name} — Planning & tasks",
+        )
+
+    # 18c. Spreadsheets & presentations
+    if (
+        "sheets.google.com" in signals.domain or signals.process_lower == "excel.exe"
+    ) and signals.has_meaningful_title:
+        name = _resolve_site_name(signals, app_short)
+        return ActivityClassification(
+            category=ActivityCategory.DATA_ANALYSIS,
+            confidence=0.78,
+            reason=f"Spreadsheet activity detected in {source_tag}.",
+            evidence=(f"source:{source_tag}", "cues:spreadsheet"),
+            source=ClassificationSource.RULES,
+            secondary_category="spreadsheet",
+            topic=signals.topic or "Spreadsheets",
+            domain=signals.domain,
+            activity_label=f"{name} — Spreadsheets",
+        )
+    if (
+        "slides.google.com" in signals.domain or signals.process_lower == "powerpnt.exe"
+    ) and signals.has_meaningful_title:
+        name = _resolve_site_name(signals, app_short)
+        return ActivityClassification(
+            category=ActivityCategory.WRITING,
+            confidence=0.78,
+            reason=f"Presentation editing detected in {source_tag}.",
+            evidence=(f"source:{source_tag}", "cues:presentation"),
+            source=ClassificationSource.RULES,
+            secondary_category="presentation",
+            topic=signals.topic or "Presentation",
+            domain=signals.domain,
+            activity_label=f"{name} — Presentation",
+        )
+
+    # 18d. Maps & navigation
+    if (
+        signals.domain in {"maps.google.com", "openstreetmap.org"}
+        or _any_cue(combined, _MAPS_CUES)
+    ):
+        site_name = _resolve_site_name(signals, "Maps")
+        return ActivityClassification(
+            category=ActivityCategory.BROWSING,
+            confidence=0.78,
+            reason=f"Maps and navigation context detected via {browser_src}.",
+            evidence=(f"source:{browser_src}", "cues:navigation"),
+            source=ClassificationSource.RULES,
+            secondary_category="navigation",
+            topic="Navigation",
+            domain=signals.domain,
+            activity_label=f"{site_name} — Navigation",
+        )
+
+    # 18e. Startup / market / company research
+    if _any_cue(combined, _MARKET_RESEARCH_CUES):
+        site_name = _resolve_site_name(signals, "Web")
+        return ActivityClassification(
+            category=ActivityCategory.RESEARCH,
+            confidence=0.76,
+            reason=f"Market and startup research cues detected via {browser_src}.",
+            evidence=(f"source:{browser_src}", "cues:market_research"),
+            source=ClassificationSource.RULES,
+            secondary_category="market_research",
+            topic=signals.topic or "Market Research",
+            domain=signals.domain,
+            activity_label=f"{site_name} — Market research",
+        )
+
+    # 18f. Housing / property / rental search
+    if _any_cue(combined, _PROPERTY_SEARCH_CUES):
+        site_name = _resolve_site_name(signals, "Web")
+        return ActivityClassification(
+            category=ActivityCategory.BROWSING,
+            confidence=0.76,
+            reason=f"Property and rental search cues detected via {browser_src}.",
+            evidence=(f"source:{browser_src}", "cues:property_search"),
+            source=ClassificationSource.RULES,
+            secondary_category="property_search",
+            topic="Property Search",
+            domain=signals.domain,
+            activity_label=f"{site_name} — Property search",
+        )
+
+    # 18g. Food delivery & e-commerce / shopping
+    if _any_cue(combined, _SHOPPING_CUES):
+        site_name = _resolve_site_name(signals, "Web")
+        return ActivityClassification(
+            category=ActivityCategory.BROWSING,
+            confidence=0.76,
+            reason=f"Shopping or food delivery cues detected via {browser_src}.",
+            evidence=(f"source:{browser_src}", "cues:shopping"),
+            source=ClassificationSource.RULES,
+            secondary_category="shopping",
+            topic="Shopping & Delivery",
+            domain=signals.domain,
+            activity_label=f"{site_name} — Shopping & delivery",
+        )
+
+    # 18h. Tech blogs, newsletters, and articles
+    if (
+        any(d in signals.domain for d in _BLOG_READING_DOMAINS)
+        or _any_cue(combined, _BLOG_READING_CUES)
+    ) and signals.has_meaningful_title:
+        site_name = _resolve_site_name(signals, "Web")
+        return ActivityClassification(
+            category=ActivityCategory.READING,
+            confidence=0.76,
+            reason=f"Article or blog reading cues detected via {browser_src}.",
+            evidence=(f"source:{browser_src}", "cues:reading"),
+            source=ClassificationSource.RULES,
+            secondary_category="article",
+            learning_mode="research",
+            topic=signals.topic or "Reading",
+            domain=signals.domain,
+            activity_label=f"{site_name} — Reading",
+        )
+
+    # 18i. Web search engines
+    if (
+        " - google search" in signals.title_lower
+        or "bing" in signals.domain
+        or "duckduckgo" in signals.domain
+        or "duckduckgo" in signals.title_lower
+    ) and signals.has_meaningful_title:
+        site_name = _resolve_site_name(signals, "Google")
+        return ActivityClassification(
+            category=ActivityCategory.RESEARCH,
+            confidence=0.74,
+            reason=f"Web search activity detected via {browser_src}.",
+            evidence=(f"source:{browser_src}", "cues:web_search"),
+            source=ClassificationSource.RULES,
+            secondary_category="web_search",
+            topic=signals.topic or "Web Research",
+            domain=signals.domain,
+            activity_label=f"{site_name} — Web research",
+        )
+
+    # 18j. Desktop media players
+    if signals.process_lower in _MEDIA_PLAYER_APPS and signals.has_meaningful_title:
+        return ActivityClassification(
+            category=ActivityCategory.ENTERTAINMENT,
+            confidence=0.80,
+            reason="Desktop media playback detected from window title.",
+            evidence=("role:media_player", "source:window_title"),
+            source=ClassificationSource.RULES,
+            secondary_category="media",
+            activity_label=f"{app_short} — Media",
+        )
+
+    # 18k. Desktop PDF / document viewers (and browser PDF tabs)
+    if (
+        signals.process_lower in _PDF_VIEWER_APPS
+        or (signals.app_role == "browser" and ".pdf" in signals.title_lower)
+    ) and signals.has_meaningful_title:
+        return ActivityClassification(
+            category=ActivityCategory.READING,
+            confidence=0.80,
+            reason="PDF or document reading context detected.",
+            evidence=("cues:pdf_document", f"source:{source_tag}"),
+            source=ClassificationSource.RULES,
+            secondary_category="document",
+            learning_mode="research",
+            topic=signals.topic or "Document Reading",
+            domain=signals.domain,
+            activity_label=f"{app_short} — Document reading",
+        )
+
+    # 18l. Desktop note/text editors
+    if signals.process_lower in _NOTE_EDITOR_APPS and signals.has_meaningful_title:
+        return ActivityClassification(
+            category=ActivityCategory.WRITING,
+            confidence=0.76,
+            reason="Desktop text or note editing detected.",
+            evidence=("role:text_editor", "source:window_title"),
+            source=ClassificationSource.RULES,
+            secondary_category="notes",
+            topic=signals.topic or "Notes",
+            activity_label=f"{app_short} — Notes",
+        )
+
     # 19. General identifiable web browsing (below default 0.70 threshold so LLM can refine)
     if signals.app_role == "browser" and signals.has_meaningful_title:
-        site_name = site_display_name(signals.domain) if signals.domain else ""
+        site_name = _resolve_site_name(signals, "")
+        if site_name:
+            browse_label = f"{site_name} — Browsing"
+        elif signals.topic:
+            browse_label = f"{signals.topic} — Web browsing"
+        else:
+            browse_label = "Web — Browsing"
         return ActivityClassification(
             category=ActivityCategory.BROWSING,
             confidence=0.62,
@@ -1241,7 +1694,7 @@ def classify_with_context(
             source=ClassificationSource.RULES,
             topic=signals.topic,
             domain=signals.domain,
-            activity_label=f"{site_name} — Browsing" if site_name else "",
+            activity_label=browse_label,
         )
 
     return None

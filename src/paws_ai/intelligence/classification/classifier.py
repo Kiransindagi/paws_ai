@@ -15,7 +15,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from paws_ai.core.taxonomy import LEARNING_MODES, parse_model_category
+from paws_ai.core.taxonomy import LEARNING_MODES, category_label, parse_model_category
 from paws_ai.intelligence.classification.context import classify_with_context
 from paws_ai.intelligence.models import (
     ActivityCategory,
@@ -23,6 +23,12 @@ from paws_ai.intelligence.models import (
     ClassificationSource,
     ClassifiedObservation,
 )
+from paws_ai.monitoring.browser.models import (
+    clean_browser_window_title,
+    infer_domain_from_title,
+    site_display_name,
+)
+from paws_ai.monitoring.capture.app_identity import resolve_application_identity
 from paws_ai.monitoring.models import ActivityObservation
 
 MAX_OCR_CHARS = 4_000
@@ -395,7 +401,10 @@ class ActivityClassifier:
             "window_title, and ocr_text. Do not quote raw OCR or invent evidence. "
             "A specific activity requires window_title or ocr_text evidence; "
             "application or domain alone is never sufficient. If the fields are empty or "
-            "unclear, return activity unknown and an empty evidence_fields list.\n"
+            "unclear, return activity unknown and an empty evidence_fields list. "
+            'Example output: {"activity":"learning","confidence":0.85,'
+            '"evidence_fields":["window_title"],"secondary_category":"educational_video",'
+            '"learning_mode":"passive","topic":"Python","reason":"Educational tutorial video."}\n'
             "Observation:\n" + json.dumps(observation, ensure_ascii=True, separators=(",", ":"))
         )
 
@@ -499,6 +508,24 @@ class ActivityClassifier:
             secondary_category = ""
             learning_mode = ""
 
+        resolved_domain = observation.domain.strip().casefold() or infer_domain_from_title(
+            clean_browser_window_title(observation.page_title or observation.window_title)
+        )
+        activity_label = ""
+        if category is not ActivityCategory.UNKNOWN:
+            subject = site_display_name(resolved_domain) if resolved_domain else ""
+            if not subject:
+                raw_app = observation.application.strip()
+                if not raw_app or raw_app.casefold().endswith(".exe"):
+                    subject = resolve_application_identity(
+                        observation.process_name or raw_app,
+                        window_title=observation.window_title,
+                    )
+                else:
+                    subject = raw_app
+            detail = topic or category_label(category.value)
+            activity_label = f"{subject} — {detail}"[:160] if subject else detail[:160]
+
         provider_label = "cloud" if source is ClassificationSource.CLOUD_MODEL else "local"
         if category is ActivityCategory.UNKNOWN:
             reason = f"The {provider_label} model reported insufficient evidence."
@@ -515,6 +542,8 @@ class ActivityClassifier:
             secondary_category=secondary_category,
             learning_mode=learning_mode,
             topic=topic,
+            domain=resolved_domain,
+            activity_label=activity_label,
         )
 
     @staticmethod
