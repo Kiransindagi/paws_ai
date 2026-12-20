@@ -260,7 +260,7 @@ class DashboardRedesignTests(unittest.TestCase):
             # Compact window resize works cleanly
             window.resize(920, 620)
             self.app.processEvents()
-            self.assertEqual(window._sidebar.count(), 6)
+            self.assertEqual(window._sidebar.count(), 7)
 
             # Date selection switches selected date without crashing
             prev_day = TODAY - timedelta(days=1)

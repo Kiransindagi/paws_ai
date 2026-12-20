@@ -20,7 +20,15 @@ from PySide6.QtWidgets import (
 from paws_ai.core.paths import branding_logo_path
 from paws_ai.dashboard.components.cards import StatusPill
 
-SECTION_NAMES = ("Overview", "Activity", "AI Insights", "Memory", "Pet Studio", "Privacy")
+SECTION_NAMES = (
+    "Overview",
+    "Activity",
+    "AI Insights",
+    "Memory",
+    "Pet Studio",
+    "Privacy",
+    "Learning",
+)
 
 
 def _greeting_for_hour(hour: int) -> str:

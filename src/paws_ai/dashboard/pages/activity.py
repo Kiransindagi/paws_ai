@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QHeaderView,
+    QLabel,
     QScrollArea,
     QTableWidget,
     QTableWidgetItem,
@@ -34,6 +35,7 @@ class ActivityPage(QScrollArea):
         self.setWidgetResizable(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setFrameShape(QFrame.Shape.NoFrame)
+        self._entries: list[TimelineEntry] = []
 
         content = QWidget(self)
         layout = QVBoxLayout(content)
@@ -76,9 +78,9 @@ class ActivityPage(QScrollArea):
             "Activity Timeline",
             "Chronological observations (OCR text is never shown)",
         )
-        self.act_timeline = QTableWidget(0, 5, timeline_card)
+        self.act_timeline = QTableWidget(0, 6, timeline_card)
         self.act_timeline.setHorizontalHeaderLabels(
-            ["Time", "Application", "Category", "Duration", "Confidence"]
+            ["Time", "Application", "Category", "Duration", "Confidence", "Source"]
         )
         self.act_timeline.setAlternatingRowColors(True)
         self.act_timeline.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -90,7 +92,9 @@ class ActivityPage(QScrollArea):
         thdr.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         thdr.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         thdr.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
+        thdr.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
         self.act_timeline.setMinimumHeight(240)
+        self.act_timeline.currentCellChanged.connect(self._on_timeline_row_selected)
         timeline_card.body_layout.addWidget(self.act_timeline)
 
         apps_card = SurfaceCard(content, padding=18)
@@ -114,7 +118,69 @@ class ActivityPage(QScrollArea):
         tables_row.addWidget(apps_card, 1)
         layout.addLayout(tables_row, 1)
 
+        self.detail_card = SurfaceCard(content, padding=16)
+        self.detail_card.add_header(
+            "Classification Details",
+            "Why this activity was classified (raw OCR text is never displayed)",
+        )
+        self.detail_summary = QLabel(
+            "Select any row in the Activity Timeline to inspect why it was classified "
+            "(raw OCR text is never displayed).",
+            self.detail_card,
+        )
+        self.detail_summary.setObjectName("cardTitle")
+        self.detail_summary.setWordWrap(True)
+        self.detail_meta = QLabel("", self.detail_card)
+        self.detail_meta.setObjectName("mutedText")
+        self.detail_meta.setWordWrap(True)
+        self.detail_reason = QLabel("", self.detail_card)
+        self.detail_reason.setObjectName("bodyText")
+        self.detail_reason.setWordWrap(True)
+        self.detail_evidence = QLabel("", self.detail_card)
+        self.detail_evidence.setObjectName("mutedText")
+        self.detail_evidence.setWordWrap(True)
+        self.detail_card.body_layout.addWidget(self.detail_summary)
+        self.detail_card.body_layout.addWidget(self.detail_meta)
+        self.detail_card.body_layout.addWidget(self.detail_reason)
+        self.detail_card.body_layout.addWidget(self.detail_evidence)
+        layout.addWidget(self.detail_card)
+
         self.setWidget(content)
+
+    def _on_timeline_row_selected(
+        self, row: int, _col: int = 0, _prev_row: int = -1, _prev_col: int = -1
+    ) -> None:
+        if row < 0 or row >= len(self._entries):
+            self.detail_summary.setText(
+                "Select any row in the Activity Timeline to inspect why it was classified "
+                "(raw OCR text is never displayed)."
+            )
+            self.detail_meta.clear()
+            self.detail_reason.clear()
+            self.detail_evidence.clear()
+            return
+        entry = self._entries[row]
+        secondary = (
+            f"  /  {entry.secondary_category.replace('_', ' ').title()}"
+            if entry.secondary_category
+            else ""
+        )
+        self.detail_summary.setText(f"{entry.application}  →  {entry.category_label}{secondary}")
+        conf_text = "Idle" if entry.is_idle else f"{int(round(entry.confidence * 100))}%"
+        meta_parts = [f"Source: {entry.source_label}", f"Confidence: {conf_text}"]
+        if entry.learning_mode:
+            meta_parts.append(f"Learning Mode: {entry.learning_mode.title()}")
+        if entry.topic:
+            meta_parts.append(f"Topic: {entry.topic}")
+        self.detail_meta.setText("  •  ".join(meta_parts))
+        self.detail_reason.setText(
+            f"Reason: {entry.reason}" if entry.reason else "Reason: Not recorded for this row."
+        )
+        self.detail_evidence.setText(
+            f"Signals: {entry.evidence}"
+            if entry.evidence
+            else "Signals: None recorded (privacy-safe)."
+        )
 
     def apply_theme(self, palette: ThemePalette) -> None:
         self.act_category_chart.apply_theme(palette)
@@ -150,6 +216,7 @@ class ActivityPage(QScrollArea):
 
         self.act_daily_chart.set_data(daily_bars)
 
+        self._entries = list(rich_timeline)
         if rich_timeline:
             self.act_timeline.setRowCount(len(rich_timeline))
             for row, entry in enumerate(rich_timeline):
@@ -161,6 +228,7 @@ class ActivityPage(QScrollArea):
                 )
                 conf_text = "Idle" if entry.is_idle else f"{int(round(entry.confidence * 100))}%"
                 self.act_timeline.setItem(row, 4, QTableWidgetItem(conf_text))
+                self.act_timeline.setItem(row, 5, QTableWidgetItem(entry.source_label))
         else:
             self.act_timeline.setRowCount(len(timeline))
             for row, (time_str, cat, seconds, is_idle) in enumerate(timeline):
@@ -171,6 +239,12 @@ class ActivityPage(QScrollArea):
                 )
                 self.act_timeline.setItem(row, 3, QTableWidgetItem(format_duration(seconds)))
                 self.act_timeline.setItem(row, 4, QTableWidgetItem("Idle" if is_idle else "—"))
+                self.act_timeline.setItem(row, 5, QTableWidgetItem("Idle" if is_idle else "—"))
+        current_row = self.act_timeline.currentRow()
+        if 0 <= current_row < len(self._entries):
+            self._on_timeline_row_selected(current_row)
+        else:
+            self._on_timeline_row_selected(-1)
 
         self.app_table.setRowCount(len(apps))
         for row, app in enumerate(apps):

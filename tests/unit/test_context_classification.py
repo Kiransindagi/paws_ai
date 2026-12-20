@@ -231,6 +231,22 @@ class ContextAwareClassificationTests(unittest.TestCase):
         raw = '<think>Analyzing title...</think>\n{"activity":"coding"}'
         self.assertEqual(strip_thinking_blocks(raw), '{"activity":"coding"}')
 
+    def test_social_media_communication_and_meetings(self) -> None:
+        social = self.classifier.classify_rules(
+            _obs(app="msedge.exe", title="Home / X - Twitter - Microsoft Edge")
+        )
+        self.assertIs(social.category, ActivityCategory.SOCIAL_MEDIA)
+
+        comm = self.classifier.classify_rules(
+            _obs(app="Outlook.exe", title="Inbox - Mail - Outlook")
+        )
+        self.assertIs(comm.category, ActivityCategory.COMMUNICATION)
+
+        meeting = self.classifier.classify_rules(
+            _obs(app="Zoom.exe", title="Zoom Meeting - Weekly Standup")
+        )
+        self.assertIs(meeting.category, ActivityCategory.MEETINGS)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -38,6 +38,12 @@ from paws_ai.dashboard.data import (
 )
 from paws_ai.dashboard.goals import DailyGoal
 from paws_ai.dashboard.themes import LIGHT_THEME, ThemePalette
+from paws_ai.intelligence.learning import LearningReport
+
+
+def _cat_sum(categories: dict[str, float], *keys: str) -> float:
+    targets = set(keys)
+    return sum(max(0.0, float(v)) for k, v in categories.items() if k in targets)
 
 
 class OverviewPage(QScrollArea):
@@ -58,6 +64,12 @@ class OverviewPage(QScrollArea):
         self._root_layout = QVBoxLayout(content)
         self._root_layout.setContentsMargins(0, 2, 2, 8)
         self._root_layout.setSpacing(12)
+
+        self.ai_status_banner = QLabel("", content)
+        self.ai_status_banner.setObjectName("aiStatusBanner")
+        self.ai_status_banner.setWordWrap(True)
+        self.ai_status_banner.hide()
+        self._root_layout.addWidget(self.ai_status_banner)
 
         self._top_row = QHBoxLayout()
         self._top_row.setContentsMargins(0, 0, 0, 0)
@@ -85,6 +97,43 @@ class OverviewPage(QScrollArea):
         metric_row.addWidget(self.ov_summary, 1)
         metric_row.addWidget(self.ov_monitoring, 1)
         col1.addLayout(metric_row)
+
+        view_learning_btn = QPushButton("View Learning", self._col1_widget)
+        view_learning_btn.setObjectName("linkButton")
+        view_learning_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        view_learning_btn.clicked.connect(lambda: self.navigate_requested.emit(6))
+        self._breakdown_card = SurfaceCard(self._col1_widget, padding=12)
+        self._breakdown_card.add_header(
+            "Today's Focus Breakdown",
+            "Measured durations by activity type",
+            right_widget=view_learning_btn,
+        )
+        bd_row = QHBoxLayout()
+        bd_row.setSpacing(8)
+        self.ov_breakdown_labels: dict[str, QLabel] = {}
+        for key, label in (
+            ("learning", "Learning"),
+            ("research", "Research"),
+            ("coding", "Coding"),
+            ("entertainment", "Entertainment"),
+            ("unknown", "Unknown"),
+            ("switches", "Switches"),
+        ):
+            chip = QFrame(self._breakdown_card)
+            chip.setObjectName("mutedCard")
+            chip_col = QVBoxLayout(chip)
+            chip_col.setContentsMargins(8, 6, 8, 6)
+            chip_col.setSpacing(1)
+            k_lbl = QLabel(label, chip)
+            k_lbl.setObjectName("mutedText")
+            v_lbl = QLabel("—", chip)
+            v_lbl.setObjectName("cardTitle")
+            chip_col.addWidget(k_lbl)
+            chip_col.addWidget(v_lbl)
+            bd_row.addWidget(chip, 1)
+            self.ov_breakdown_labels[key] = v_lbl
+        self._breakdown_card.body_layout.addLayout(bd_row)
+        col1.addWidget(self._breakdown_card)
 
         lower_row = QHBoxLayout()
         lower_row.setSpacing(12)
@@ -226,6 +275,26 @@ class OverviewPage(QScrollArea):
         if viewport is not None and viewport.width() > 0:
             self._apply_responsive_layout(viewport.width())
 
+    def set_ai_banner(self, message: str) -> None:
+        cleaned = message.strip()
+        if not cleaned:
+            self.ai_status_banner.clear()
+            self.ai_status_banner.hide()
+            return
+        self.ai_status_banner.setText(cleaned)
+        is_restored = "restored" in cleaned.lower()
+        bg = "#14532D" if (self._palette.name == "dark" and is_restored) else "#DCFCE7"
+        fg = "#DCFCE7" if (self._palette.name == "dark" and is_restored) else "#166534"
+        border = "#22C55E" if is_restored else "#D97706"
+        if not is_restored:
+            bg = "#451A03" if self._palette.name == "dark" else "#FEF3C7"
+            fg = "#FEF3C7" if self._palette.name == "dark" else "#92400E"
+        self.ai_status_banner.setStyleSheet(
+            f"background-color: {bg}; color: {fg}; border: 1px solid {border}; "
+            "border-radius: 10px; padding: 8px 12px; font-size: 12px; font-weight: 600;"
+        )
+        self.ai_status_banner.show()
+
     def apply_theme(self, palette: ThemePalette) -> None:
         self._palette = palette
         self.category_chart.apply_theme(palette)
@@ -233,6 +302,8 @@ class OverviewPage(QScrollArea):
         self.focus_card.apply_theme(palette)
         self.calendar_card.apply_theme(palette)
         self.goals_card.apply_theme(palette)
+        if self.ai_status_banner.text().strip():
+            self.set_ai_banner(self.ai_status_banner.text())
 
     def update_view(
         self,
@@ -247,7 +318,10 @@ class OverviewPage(QScrollArea):
         monitored_dates: set[date],
         goals: list[DailyGoal],
         focus_target_minutes: int,
+        learning: LearningReport | None = None,
+        ai_banner_message: str = "",
     ) -> None:
+        self.set_ai_banner(ai_banner_message)
         self.hero_card.set_snapshot(day_snapshot, focus_target_minutes=focus_target_minutes)
 
         if day_snapshot is None or (
@@ -256,6 +330,8 @@ class OverviewPage(QScrollArea):
             self.ov_active.set_value("No data yet", "No observations")
             self.ov_productive.set_value("No data yet", "No observations")
             self.ov_summary.set_value("None yet", "Waiting for day")
+            for v_lbl in self.ov_breakdown_labels.values():
+                v_lbl.setText("—")
         else:
             self.ov_active.set_value(
                 format_duration(day_snapshot.active_seconds),
@@ -271,6 +347,22 @@ class OverviewPage(QScrollArea):
                 else day_snapshot.ai_status.replace("_", " ").title()
             )
             self.ov_summary.set_value(summary_val, day_snapshot.model_name or "")
+            cats = day_snapshot.category_seconds
+            learning_secs = (
+                learning.total_learning_seconds
+                if learning is not None and learning.has_data
+                else _cat_sum(cats, "learning")
+            )
+            research_secs = _cat_sum(cats, "research")
+            coding_secs = _cat_sum(cats, "coding", "debugging")
+            ent_secs = _cat_sum(cats, "entertainment", "social_media")
+            unk_secs = _cat_sum(cats, "unknown", "other")
+            self.ov_breakdown_labels["learning"].setText(format_duration(learning_secs))
+            self.ov_breakdown_labels["research"].setText(format_duration(research_secs))
+            self.ov_breakdown_labels["coding"].setText(format_duration(coding_secs))
+            self.ov_breakdown_labels["entertainment"].setText(format_duration(ent_secs))
+            self.ov_breakdown_labels["unknown"].setText(format_duration(unk_secs))
+            self.ov_breakdown_labels["switches"].setText(str(day_snapshot.context_switch_count))
         self.ov_monitoring.set_value(
             "Active" if monitoring_enabled else "Off",
             "Local capture on" if monitoring_enabled else "Opt-in required",

@@ -42,6 +42,7 @@ from paws_ai.dashboard.goals import DailyGoalStore
 from paws_ai.dashboard.pages import (
     ActivityPage,
     InsightsPage,
+    LearningPage,
     MemoryPage,
     OverviewPage,
     PetStudioPage,
@@ -54,6 +55,8 @@ from paws_ai.storage.retention_settings import RetentionSettings, RetentionSetti
 
 if TYPE_CHECKING:
     from paws_ai.intelligence.analytics.engine import DailyAnalytics
+    from paws_ai.intelligence.coaching import CoachReport
+    from paws_ai.intelligence.learning import LearningReport
     from paws_ai.intelligence.memory.models import MemoryRecord, MemoryStatus
     from paws_ai.intelligence.memory.service import SemanticMemoryService
     from paws_ai.intelligence.settings import LocalAISettings
@@ -150,6 +153,8 @@ class DashboardWindow(QMainWindow):
         self._latest_monitored_dates: set[date] = set()
         self._latest_memory_records: list[MemoryRecord] = []
         self._latest_memory_status: MemoryStatus | None = None
+        self._latest_learning: LearningReport | None = None
+        self._latest_coach: CoachReport | None = None
         self._monitoring_health: object | None = None
         self._inference_status: object | None = None
         self._runtime_status: object | None = None
@@ -208,6 +213,7 @@ class DashboardWindow(QMainWindow):
             sensitive_title_terms=self._sensitive_title_terms,
             parent=self._stack,
         )
+        self._learning_page = LearningPage(self._stack)
 
         for page in (
             self._overview_page,
@@ -216,6 +222,7 @@ class DashboardWindow(QMainWindow):
             self._memory_page,
             self._pet_page,
             self._privacy_page,
+            self._learning_page,
         ):
             self._stack.addWidget(page)
         main_col.addWidget(self._stack, 1)
@@ -322,6 +329,8 @@ class DashboardWindow(QMainWindow):
         self._header.set_theme_icon(self._palette.name)
         self._overview_page.apply_theme(self._palette)
         self._activity_page.apply_theme(self._palette)
+        self._insights_page.apply_theme(self._palette)
+        self._learning_page.apply_theme(self._palette)
 
     def toggle_theme(self) -> None:
         self.set_theme("light" if self._palette.name == "dark" else "dark")
@@ -337,6 +346,7 @@ class DashboardWindow(QMainWindow):
         trend = self._data.seven_day_trend(day)
         monitored = self._data.monitored_dates()
         monitored.update(item.summary_date for item in snapshot.recent_days)
+        learning = self._data.learning_report(day)
         if snapshot.today is not None:
             monitored.add(day)
             timeline = self._data.timeline(day)
@@ -344,9 +354,18 @@ class DashboardWindow(QMainWindow):
             apps = self._data.app_breakdown(day)
             analytics = self._data.get_analytics_for_date(day)
             focus = self._data.focus_session(day, analytics)
-            insights = self._data.build_insights(snapshot, analytics, trend)
+            coach = self._data.coach_report(snapshot, analytics, trend, learning=learning)
+            insights = self._data.build_insights(snapshot, analytics, trend, learning=learning)
         else:
-            timeline, rich_timeline, apps, analytics, focus, insights = [], [], [], None, None, []
+            timeline, rich_timeline, apps, analytics, focus, insights, coach = (
+                [],
+                [],
+                [],
+                None,
+                None,
+                [],
+                None,
+            )
 
         self._latest_timeline = timeline
         self._latest_rich_timeline = rich_timeline
@@ -356,6 +375,8 @@ class DashboardWindow(QMainWindow):
         self._latest_insights = insights
         self._latest_analytics = analytics
         self._latest_monitored_dates = monitored
+        self._latest_learning = learning
+        self._latest_coach = coach
         if self._memory_service is not None:
             self._latest_memory_status = self._memory_service.status()
             self._latest_memory_records = self._memory_service.list_memories(limit=100)
@@ -376,6 +397,8 @@ class DashboardWindow(QMainWindow):
         self._latest_monitored_dates = self._worker_manager.latest_monitored_dates
         self._latest_memory_status = self._worker_manager.latest_memory_status
         self._latest_memory_records = self._worker_manager.latest_memory_records
+        self._latest_learning = self._worker_manager.latest_learning_report
+        self._latest_coach = self._worker_manager.latest_coach_report
         self._render_all(day)
 
     def _on_analytics_ready(self, analytics: DailyAnalytics | None, _summary_date: date) -> None:
@@ -420,6 +443,7 @@ class DashboardWindow(QMainWindow):
 
         goals = self._goal_store.load_goals(for_date=day)
         target_minutes = self._goal_store.focus_target_minutes()
+        ai_banner = str(getattr(self._inference_status, "banner_message", "") or "")
         self._overview_page.update_view(
             today=day,
             day_snapshot=day_snap,
@@ -431,12 +455,21 @@ class DashboardWindow(QMainWindow):
             monitored_dates=self._latest_monitored_dates,
             goals=goals,
             focus_target_minutes=target_minutes,
+            learning=self._latest_learning,
+            ai_banner_message=ai_banner,
         )
         self._render_activity(day)
         self._render_ai()
         self._render_memory()
         self._render_pet()
         self._render_privacy()
+        self._render_learning()
+
+    def _render_learning(self) -> None:
+        self._learning_page.update_view(
+            learning=self._latest_learning,
+            coach=self._latest_coach,
+        )
 
     def _render_activity(self, _day: date) -> None:
         day_snap = self._snapshot.today if self._snapshot is not None else None
@@ -486,12 +519,19 @@ class DashboardWindow(QMainWindow):
             inference_text = "Rules-only mode (no AI provider status reported)."
             self._header.set_ai_state(badge, dot)
 
+        banner = str(getattr(inf, "banner_message", "") or "") if inf is not None else ""
+        self._overview_page.set_ai_banner(banner)
         self._insights_page.update_provider_status(
             badge_text=badge,
             inference_text=inference_text,
+            banner_message=banner,
         )
         day_snap = self._snapshot.today if self._snapshot is not None else None
-        self._insights_page.update_view(day_snapshot=day_snap, insights=self._latest_insights)
+        self._insights_page.update_view(
+            day_snapshot=day_snap,
+            insights=self._latest_insights,
+            coach_report=self._latest_coach,
+        )
 
     def _render_memory(self) -> None:
         recent = self._snapshot.recent_days if self._snapshot is not None else []

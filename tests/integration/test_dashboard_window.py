@@ -62,7 +62,7 @@ class DashboardWindowTests(unittest.TestCase):
         names = [window._sidebar.item(i).text() for i in range(window._sidebar.count())]
         self.assertEqual(
             names,
-            ["Overview", "Activity", "AI Insights", "Memory", "Pet Studio", "Privacy"],
+            ["Overview", "Activity", "AI Insights", "Memory", "Pet Studio", "Privacy", "Learning"],
         )
         window.close()
 
