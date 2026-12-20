@@ -204,7 +204,8 @@ class ActivityStoreTests(unittest.TestCase):
         self.assertIsNone(self.store.get_summary(date(2026, 10, 1)))
 
     def test_retention_periods_can_be_configured(self) -> None:
-        now = datetime(2026, 12, 9, 20, tzinfo=UTC)
+        local_tz = datetime.now().astimezone().tzinfo
+        now = datetime(2026, 12, 10, 6, 0, tzinfo=local_tz)
         old_observation = _observation(now - timedelta(hours=13))
         summary_date = old_observation.observed_at.astimezone().date()
         self.store.add_observation(old_observation)

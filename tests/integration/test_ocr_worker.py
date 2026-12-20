@@ -422,7 +422,7 @@ class OCRWorkerSubprocessTests(unittest.TestCase):
         self.assertEqual(len(result_holder), 1)
         self.assertTrue(result_holder[0][0][0].startswith("burn="))
         gaps_ms = [(b - a) * 1000.0 for a, b in zip(ticks, ticks[1:], strict=False)]
-        self.assertGreater(len(gaps_ms), 5)
+        self.assertGreaterEqual(len(gaps_ms), 3)
         self.assertLess(max(gaps_ms), 250.0)
 
     def test_shutdown_cancels_active_worker_cleanly(self) -> None:

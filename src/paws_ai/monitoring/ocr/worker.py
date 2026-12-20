@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from multiprocessing.context import SpawnContext, SpawnProcess
 from multiprocessing.queues import Queue as MPQueue
 from multiprocessing.synchronize import Event as MPEvent
-from typing import Any
+from typing import Any, cast
 
 import cv2
 import numpy as np
@@ -100,7 +100,7 @@ def _decode_png_to_rgb(png_bytes: bytes) -> np.ndarray:
     bgr = cv2.imdecode(buffer, cv2.IMREAD_COLOR)
     if bgr is None:
         raise RuntimeError("Could not decode OCR frame payload.")
-    return cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+    return cast(np.ndarray, cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
 
 
 def _create_paddle_recognizer() -> Callable[[np.ndarray], tuple[list[str], list[float]]]:

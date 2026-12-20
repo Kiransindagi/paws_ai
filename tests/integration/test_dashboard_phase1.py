@@ -189,12 +189,13 @@ class DashboardPhase1Tests(unittest.TestCase):
 
     def test_reopening_the_same_window_does_not_duplicate_it(self) -> None:
         window = self._window()
-        before = len([w for w in self.app.topLevelWidgets() if isinstance(w, DashboardWindow)])
+        before_ids = {id(w) for w in self.app.topLevelWidgets() if isinstance(w, DashboardWindow)}
         window.show()
         window.hide()
         window.show()
-        after = len([w for w in self.app.topLevelWidgets() if isinstance(w, DashboardWindow)])
-        self.assertEqual(before, after)
+        after_ids = {id(w) for w in self.app.topLevelWidgets() if isinstance(w, DashboardWindow)}
+        self.assertIn(id(window), after_ids)
+        self.assertTrue(after_ids.issubset(before_ids))
 
 
 if __name__ == "__main__":
