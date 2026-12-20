@@ -1,68 +1,53 @@
 # Contributing to PAWS AI
 
-Thanks for helping. PAWS AI is a local-first Windows desktop companion. Please
-read the [Code of Conduct](CODE_OF_CONDUCT.md) and [Security Policy](SECURITY.md)
-first.
+Thanks for helping improve PAWS AI. Please read [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) and [SECURITY.md](SECURITY.md) first.
 
-## Ground rules
+## Ground Rules
 
-- **Privacy is non-negotiable.** Monitoring stays opt-in and disabled by
-  default. Never send screenshots, OCR text, window titles, or activity data to
-  an external service. Ollama access must stay on loopback.
-- **Never commit secrets** (`.env`, API keys, credentials) or user databases.
-- **Preserve backwards compatibility** where reasonable, and add a regression
-  test for every bug fix.
+- **Privacy is non-negotiable.** Monitoring, AI inference, and semantic memory stay opt-in and disabled by default. Never send screenshots, raw OCR text from suppressed frames, or excluded-window data externally. All cloud calls must pass through `AIProviderManager` with local-only mode disabled and explicit user consent granted.
+- **Never commit secrets** (`.env`, API keys, DPAPI credentials) or user databases (`*.sqlite3`).
+- **Preserve backward compatibility** for SQLite migrations and settings stores, and add regression tests for every bug fix.
 
-## Development setup
-
-See [INSTALLATION.md](INSTALLATION.md) for the full setup. In short:
+## Development Setup
 
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-python -m pip install -r requirements-monitoring.txt   # optional
+python -m pip install -e ".[monitoring,dev]"
 ```
 
-## Running the tests
+See [docs/development/setup.md](docs/development/setup.md) for full details.
+
+## Running Checks Before Opening a PR
 
 ```powershell
+# Offline Python tests
 $env:QT_QPA_PLATFORM = "offscreen"
-python -m unittest discover -s tests -v
-python -m compileall -q paws_ai tests
+pytest -q -m "not requires_ollama"
+Remove-Item Env:QT_QPA_PLATFORM
+
+# JavaScript renderer tests (requires Node.js)
+node --test src\paws_ai\pet\rendering\test\*.test.js
+
+# Linting & type checking
+ruff check src tests
+mypy src/paws_ai
 ```
 
-Renderer tests (requires Node.js):
+Automated tests must never capture the real desktop or require real cloud API keys.
 
-```powershell
-npm ci --prefix paws_ai/rendering
-npm test --prefix paws_ai/rendering
-```
+## Common Extension Points
 
-Tests must not capture the real desktop. Use the existing fakes for window
-metadata and screen frames.
+- **AI providers:** implement `AIProvider` in `src/paws_ai/intelligence/providers/base.py` (or reuse `openai_compat.py`) and register in `registry.py`.
+- **Activity taxonomy & rules:** `src/paws_ai/core/taxonomy.py` and `src/paws_ai/intelligence/classification/`.
+- **Semantic memory:** `src/paws_ai/intelligence/memory/`.
+- **Monitoring & OCR:** `src/paws_ai/monitoring/capture/`, `monitoring/ocr/`, and `monitoring/privacy/`.
+- **Dashboard:** `src/paws_ai/dashboard/{components,pages,themes}/`.
+- **Pet behaviors & animations:** `src/paws_ai/pet/behavior.py` and `src/paws_ai/pet/rendering/web/animation_controller.js`.
 
-## Common extension points
+## Pull Request Expectations
 
-- **Behaviour states:** add a member to `PetBehavior` in `paws_ai/behavior.py`,
-  give it a weight in the personality profile, and map it to a clip in
-  `paws_ai/rendering/web/animation_controller.js`. Add a test in
-  `tests/test_behavior.py`.
-- **AI providers:** `paws_ai/intelligence/provider.py` defines the loopback
-  Ollama client. A new provider must keep the same timeout, size-limit, and
-  cancellation behaviour, and must never send data off-machine.
-- **Classification rules:** `paws_ai/intelligence/classifier.py`. Rules must
-  not classify by application name alone.
-- **Vision and OCR:** `paws_ai/monitoring/vision.py` and `ocr.py`.
-
-## Pull requests
-
-1. Open an issue first for large changes.
-2. Branch from `main`. Keep one logical change per commit.
-3. Include tests and update the relevant docs.
-4. Fill in the PR template. Note what you ran and what you could not run.
-
-## Commit messages
-
-Short imperative subject, then a body explaining *why*. Do not commit
-generated files, virtual environments, or `node_modules`.
+1. Open an issue first for large architectural changes.
+2. Keep changes focused and small.
+3. Update relevant documentation under `docs/` when changing user-facing behavior or configuration.
+4. Report exact test results (passed, skipped, failed separately) in the PR description.

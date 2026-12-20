@@ -32,6 +32,8 @@ class CorePathsTests(unittest.TestCase):
     def test_dev_checkout_resolves_production_pet_and_renderer_assets(self) -> None:
         self.assertTrue(paths.pet_model_path().is_file())
         self.assertEqual(paths.pet_model_path().name, "cat.glb")
+        self.assertTrue(paths.branding_logo_path().is_file())
+        self.assertEqual(paths.branding_logo_path().name, "paws-ai-logo.png")
         self.assertTrue(paths.renderer_html_path().is_file())
         self.assertTrue(paths.renderer_bundle_path().is_file())
         example = paths.config_example_path()

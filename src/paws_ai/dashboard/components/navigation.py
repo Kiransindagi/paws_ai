@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -16,6 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from paws_ai.core.paths import branding_logo_path
 from paws_ai.dashboard.components.cards import StatusPill
 
 SECTION_NAMES = ("Overview", "Activity", "AI Insights", "Memory", "Pet Studio", "Privacy")
@@ -134,10 +136,26 @@ class FloatingNavRail(QFrame):
 
         brand_row = QHBoxLayout()
         brand_row.setSpacing(10)
-        mark = QLabel("P", self)
-        mark.setObjectName("brandMark")
+        mark = QLabel(self)
         mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        mark.setFixedSize(34, 34)
+        mark.setFixedSize(38, 38)
+        logo_path = branding_logo_path()
+        pixmap = QPixmap(str(logo_path)) if logo_path.is_file() else QPixmap()
+        if not pixmap.isNull():
+            scaled = pixmap.scaled(
+                32,
+                32,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+            mark.setPixmap(scaled)
+            mark.setStyleSheet(
+                "background-color: #000000; border-radius: 10px; "
+                "border: 1px solid #2A2E35; padding: 2px;"
+            )
+        else:
+            mark.setObjectName("brandMark")
+            mark.setText("P")
         brand_col = QVBoxLayout()
         brand_col.setSpacing(0)
         name = QLabel("PAWS AI", self)

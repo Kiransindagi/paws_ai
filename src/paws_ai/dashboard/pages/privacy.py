@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QDoubleSpinBox,
@@ -16,6 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from paws_ai.core.paths import branding_logo_path
 from paws_ai.dashboard.components import CollapsibleCard, SurfaceCard
 from paws_ai.storage.retention_settings import (
     DETAIL_MAX_HOURS,
@@ -172,6 +174,53 @@ class PrivacyPage(QScrollArea):
         del_row.addWidget(self.priv_status, 1)
         danger_card.body_layout.addLayout(del_row)
         layout.addWidget(danger_card)
+
+        # ── About PAWS AI ──
+        about_card = SurfaceCard(content, padding=18)
+        about_row = QHBoxLayout()
+        about_row.setSpacing(14)
+        about_logo = QLabel(about_card)
+        about_logo.setFixedSize(52, 52)
+        about_logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        logo_path = branding_logo_path()
+        about_pix = QPixmap(str(logo_path)) if logo_path.is_file() else QPixmap()
+        if not about_pix.isNull():
+            about_logo.setPixmap(
+                about_pix.scaled(
+                    44,
+                    44,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            )
+            about_logo.setStyleSheet(
+                "background-color: #000000; border-radius: 12px; "
+                "border: 1px solid #2A2E35; padding: 3px;"
+            )
+        else:
+            about_logo.setObjectName("brandMark")
+            about_logo.setText("P")
+
+        about_col = QVBoxLayout()
+        about_col.setSpacing(2)
+        about_title = QLabel("PAWS AI  •  v0.1.0", about_card)
+        about_title.setObjectName("cardTitle")
+        about_desc = QLabel(
+            "Local-first Windows desktop companion combining a 3D pet, opt-in activity "
+            "monitoring, privacy-filtered analytics, AI providers, and optional semantic memory.",
+            about_card,
+        )
+        about_desc.setObjectName("bodyText")
+        about_desc.setWordWrap(True)
+        about_repo = QLabel("Source: https://github.com/Kiransindagi/paws_ai", about_card)
+        about_repo.setObjectName("mutedText")
+        about_col.addWidget(about_title)
+        about_col.addWidget(about_desc)
+        about_col.addWidget(about_repo)
+        about_row.addWidget(about_logo, 0, Qt.AlignmentFlag.AlignTop)
+        about_row.addLayout(about_col, 1)
+        about_card.body_layout.addLayout(about_row)
+        layout.addWidget(about_card)
 
         layout.addStretch(1)
         self.setWidget(content)

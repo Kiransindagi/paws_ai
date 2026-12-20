@@ -13,7 +13,7 @@ from dataclasses import replace
 from datetime import date
 from typing import TYPE_CHECKING, Protocol
 
-from PySide6.QtGui import QCloseEvent
+from PySide6.QtGui import QCloseEvent, QIcon
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QMainWindow,
@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from paws_ai.core.paths import branding_logo_path
 from paws_ai.dashboard.components import (
     FloatingNavRail,
     TopHeaderBar,
@@ -55,6 +56,7 @@ if TYPE_CHECKING:
     from paws_ai.intelligence.analytics.engine import DailyAnalytics
     from paws_ai.intelligence.memory.models import MemoryRecord, MemoryStatus
     from paws_ai.intelligence.memory.service import SemanticMemoryService
+    from paws_ai.intelligence.settings import LocalAISettings
     from paws_ai.intelligence.settings_store import LocalAISettingsStore
 
 ConfirmFn = Callable[[str, str], bool]
@@ -76,7 +78,7 @@ class _MonitoringLike(Protocol):
 class _IntelligenceLike(Protocol):
     runtime_status_changed: _SignalLike
 
-    def update_preferences(self, preferences: object) -> None: ...
+    def update_preferences(self, preferences: LocalAISettings) -> None: ...
 
 
 class _PetLike(Protocol):
@@ -111,6 +113,9 @@ class DashboardWindow(QMainWindow):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("PAWS AI — Productivity Dashboard")
+        logo_path = branding_logo_path()
+        if logo_path.is_file():
+            self.setWindowIcon(QIcon(str(logo_path)))
         self.resize(1380, 860)
         self.setMinimumSize(900, 600)
 

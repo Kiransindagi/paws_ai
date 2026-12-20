@@ -1,262 +1,311 @@
-# PAWS AI
+<p align="center">
+  <img src="assets/branding/paws-ai-logo.png" alt="PAWS AI Logo" width="140" />
+</p>
 
-PAWS AI is a local-first Windows desktop companion. Phase 1 provides the 3D
-desktop pet; Phase 2 adds opt-in local activity capture, OCR, and retention.
-Phase 3 adds personality-aware pet behavior and cursor interaction. Phase 4
-adds rule-first activity classification, optional local Ollama inference, and
-in-memory productivity signals. The analytics dashboard remains out of scope.
+<h1 align="center">PAWS AI</h1>
 
-## Phase 1 architecture
+<p align="center">
+  <strong>Your intelligent desktop companion for understanding and improving productivity.</strong>
+</p>
 
-- `paws_ai/app.py` owns application startup, Qt lifecycle, and tray actions.
-- `paws_ai/pet_widget.py` hosts the transparent 3D pet, handles dragging, and
-  wanders across the full active monitor, including near its edges.
-- `paws_ai/rendering/renderer.py` embeds a local Three.js bundle in Qt WebEngine.
-  The renderer serves only its HTML, JavaScript bundle, and GLB over loopback.
-- `paws_ai/behavior.py` controls randomized pet states and whole-window movement.
-  `paws_ai/rendering/web/animation_controller.js` maps those states to the cat's
-  skeletal clips and cross-fades transitions. Three.js adds restrained breathing,
-  sway, and movement anticipation without replacing the original materials.
-- `paws_ai/pet_preferences.py` stores pet-only preferences with Qt settings;
-  `paws_ai/settings_dialog.py` exposes them from the tray menu.
-- `paws_ai/pet_events.py` defines typed future productivity events. They are not
-  connected to the monitoring pipeline.
-- `paws_ai/hotkeys.py` listens for global shortcuts and signals the Qt UI thread.
-- `paws_ai/config.py` reads and validates settings from environment variables.
-- `paws_ai/tray.py` provides pet visibility, movement pause, settings, and exit
-  controls.
-- `paws_ai/monitoring/` contains the opt-in capture, foreground-window metadata,
-  idle detection, local OCR, screen-change detection, SQLite storage, and
-  retention components.
-- `assets/pet/cat.glb` is the production Vuena cat model; its CC0 license is in
-  `assets/pet/LICENSE.txt`.
-- `assets/monkey/monkey_idle.png` remains as an unused reference image. The old
-  monkey model is no longer used.
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-3.12%2B-111214?logo=python&logoColor=white" alt="Python 3.12+" />
+  <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11-111214?logo=windows&logoColor=white" alt="Windows 10/11" />
+  <img src="https://img.shields.io/badge/UI-PySide6%20%2B%20Three.js-111214" alt="PySide6 + Three.js" />
+  <img src="https://img.shields.io/badge/Privacy-Local--First%20%26%20Opt--In-15803D" alt="Local-First & Opt-In" />
+</p>
 
-New observations begin as `unclassified` and are classified asynchronously
-while monitoring is enabled. Existing daily summaries remain local aggregates;
-Phase 4 does not add generated historical summaries or recommendations.
+<p align="center">
+  <a href="#features">Features</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#installation">Installation</a> ·
+  <a href="#ai-providers">AI Providers</a> ·
+  <a href="#privacy--security">Privacy</a> ·
+  <a href="docs/README.md">Documentation</a>
+</p>
 
-## Install and run on Windows
+---
 
-Requires Python 3.12 or newer.
+## Overview
+
+PAWS AI is a local-first Windows desktop companion that pairs an interactive 3D desktop pet with opt-in screen activity monitoring, privacy-filtered analytics, flexible AI providers, and an optional semantic memory system.
+
+Modern work is fragmented across editors, browsers, chats, and terminals. PAWS AI helps you see where your focus goes, spot distraction patterns, and turn real daily activity into grounded, actionable insights — **without turning your desktop into a surveillance tool or locking you into a cloud service**.
+
+Monitoring, AI inference, and semantic memory all start **off by default**. Rule-based classification and deterministic analytics work out of the box with no API key, no GPU, and no internet connection.
+
+---
+
+## Features
+
+### Implemented
+
+- **Interactive 3D Desktop Pet** — Frameless, translucent, always-on-top Three.js cat companion (`assets/pet/cat.glb`, CC0 1.0) with skeletal cross-fade animations, drag-to-move across monitors, personality settings, and global shortcuts.
+- **Opt-In Screen Activity Monitoring** — Win32 foreground window and idle detection, RAM-only MSS capture, OpenCV screen-change gating, and bounded-queue PaddleOCR inside an isolated Windows `spawn` subprocess so the GUI stays responsive.
+- **Privacy-Aware Filtering** — Pre-capture exclusions for lock screens, password managers, and sensitive window titles, plus regex suppression for passwords, OTPs, and credential/token formats.
+- **Productivity Classification & Deterministic Analytics** — Rule-first activity taxonomy with productive/neutral/unproductive breakdowns, work sessions, context-switch tracking, idle periods, and 7-day rolling trends. Never fabricates zero scores when no data exists.
+- **Local & Cloud AI Providers** — Provider-independent `AIProvider` interface supporting **Ollama**, **LM Studio**, **llama.cpp**, **OpenAI**, **NVIDIA NIM**, **Google Gemini**, and **custom OpenAI-compatible** endpoints, gated by local-only mode, explicit cloud consent, DPAPI credentials, and dynamic RAM/VRAM checks.
+- **Optional Semantic Memory** — Opt-in SQLite storage (`memory_embeddings`, compact `float32` BLOBs) for derived summaries and patterns with hybrid cosine + keyword + recency retrieval, automatic keyword fallback, near-duplicate suppression, and transactional retention/deletion.
+- **Context-Aware Insights** — Insights explicitly tagged by origin (`Measured`, `Deterministic`, `Memory`, or `AI`).
+- **Editorial Desktop Dashboard** — Six-page PySide6 dashboard (Overview, Activity, AI Insights, Memory, Pet Studio, Privacy) with Light & Dark themes, interactive calendar, daily goals, activity timeline (zero raw OCR text), responsive layouts (`1440×900`, `1280×800`, `1024×680`), and async `QThreadPool` data loading.
+
+### Planned (Not Yet Implemented)
+
+- Faster CPU OCR model/ROI tuning to reduce warm frame processing latency.
+- Expanded rule-based classification coverage for generic terminals and scripts.
+- Optional SQLite encryption at rest.
+- Binary installer / signed Windows release bundle.
+
+---
+
+## Screenshots
+
+Captured from isolated sample data — zero personal activity, private titles, or OCR content.
+
+| Overview (Light Theme) | Overview (Dark Theme) |
+| --- | --- |
+| ![PAWS AI Overview Light](docs/screenshots/dashboard-overview-light.png) | ![PAWS AI Overview Dark](docs/screenshots/dashboard-overview-dark.png) |
+
+| Activity Timeline & Breakdown | AI Insights & Attribution |
+| --- | --- |
+| ![PAWS AI Activity](docs/screenshots/dashboard-activity.png) | ![PAWS AI Insights](docs/screenshots/dashboard-insights.png) |
+
+| Opt-In Semantic Memory | Privacy & About PAWS AI |
+| --- | --- |
+| ![PAWS AI Memory](docs/screenshots/dashboard-memory.png) | ![PAWS AI Privacy and About](docs/screenshots/dashboard-privacy-about.png) |
+
+---
+
+## Architecture Overview
+
+```text
+PAWS AI (src/paws_ai/)
+   |
+   +-- Desktop Application (app/)
+   |     +-- Lifecycle, System Tray, Global Hotkeys
+   |
+   +-- Monitoring (monitoring/)
+   |     +-- Foreground & Idle Detection (Win32)
+   |     +-- Pre-Capture Privacy Exclusions
+   |     +-- RAM-Only Screen Capture (MSS) & Change Detection (OpenCV)
+   |     +-- Isolated OCR Subprocess (spawn, PaddleOCR, bounded queues)
+   |
+   +-- Intelligence (intelligence/)
+   |     +-- Rule-First Classification & Authoritative Taxonomy
+   |     +-- Deterministic Productivity Analytics
+   |     +-- Universal AI Provider Manager (Local + Cloud + DPAPI Credentials)
+   |     +-- Context-Aware Daily Summaries
+   |     +-- Optional Semantic Memory (NumPy + SQLite float32 BLOBs)
+   |
+   +-- Storage (storage/)
+   |     +-- SQLite WAL (Schema v3: observations, summaries, jobs, memory_embeddings)
+   |
+   +-- Dashboard (dashboard/)
+   |     +-- Modular Light/Dark PySide6 UI + Async QThreadPool Workers
+   |
+   +-- Desktop Pet (pet/)
+         +-- Transparent QWidget + Local Loopback Three.js WebEngine Renderer
+```
+
+See [docs/architecture/overview.md](docs/architecture/overview.md) for concurrency boundaries, data flow, and schema v2 → v3 migration details.
+
+---
+
+## System Requirements
+
+| Tier | OS | Python | RAM | GPU | Internet |
+| --- | --- | --- | --- | --- | --- |
+| **Minimum (Pet, Dashboard, Rules/Analytics, or Cloud AI)** | Windows 10/11 | 3.12+ | 4 GB | Not required | Only if using cloud AI |
+| **Recommended (Monitoring + OCR + Small Local LLM)** | Windows 10/11 | 3.12+ | 16 GB+ | Optional (4 GB+ VRAM helps local LLMs) | First-time PaddleOCR model download only |
+
+- **No local LLM required:** Use deterministic rules and analytics completely offline, or connect a cloud provider with explicit consent.
+- **No automatic model downloads:** PAWS AI never pulls LLM or embedding models behind your back.
+- **Disk space:** Core app is lightweight; installing optional `[monitoring]` dependencies (PaddlePaddle + PaddleOCR + OpenCV) requires substantial disk space.
+
+---
+
+## Installation
+
+Open **Windows PowerShell**:
 
 ```powershell
+# 1. Clone the repository
+git clone https://github.com/Kiransindagi/paws_ai.git
+cd paws_ai
+
+# 2. Create and activate a Python 3.12 virtual environment
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-python -m paws_ai
+python -m pip install --upgrade pip
+
+# 3. Install core application
+python -m pip install -e .
+
+# 4. Optional: install local screen monitoring & OCR dependencies
+python -m pip install -e ".[monitoring]"
+
+# 5. Launch PAWS AI
+paws-ai
 ```
 
-Phase 2 monitoring dependencies are optional. Install them separately when you
-want to enable local monitoring:
+You can also launch with `python -m paws_ai`, or install from `requirements.txt` / `requirements-monitoring.txt`.
 
-```powershell
-python -m pip install -r requirements-monitoring.txt
-```
+### First-Time Setup
 
-Monitoring is **off by default**. Enable it from the PAWS AI tray menu, or set
-`PAWS_MONITORING_ENABLED=1` before launch. The tray icon and tooltip show whether
-monitoring is active; use **Pause local monitoring** to stop it. If the system
-tray is unavailable, monitoring cannot be enabled.
+1. The 3D pet appears in the lower-right corner (`Ctrl+Alt+P` toggles visibility; `Ctrl+Alt+Q` quits).
+2. Right-click the tray icon to open the **Dashboard**, **Settings**, or **Pause/Enable Monitoring**.
+3. Monitoring stays **off** until you explicitly confirm enabling it.
+4. On first use of monitoring OCR, PaddleOCR downloads its local inference models.
 
-On first use, PaddleOCR downloads its local inference model. Captures and OCR
-are processed on this computer; screenshots are kept in memory only, and the
-application does not send screenshots or extracted text to external APIs. MSS
-captures desktop pixels within the foreground window's bounds, not an isolated
-HWND surface; overlapping windows may therefore appear in a capture. Capture is
-skipped when foreground bounds are unavailable. Idle periods record window
-metadata without capturing pixels. OCR runs only after a significant screen
-change.
+Full guide: [docs/getting-started/installation.md](docs/getting-started/installation.md) and [docs/getting-started/first-run.md](docs/getting-started/first-run.md).
 
-Known password-manager processes, detectable lock screens, and windows with
-sensitive title terms are excluded. OCR results containing common credential
-labels or token formats are discarded. These checks are best-effort: window
-metadata and OCR are not guaranteed to detect every sensitive application or
-secret, so do not enable monitoring in situations where that limitation is
-unacceptable.
+---
 
-Temporary observations, including OCR text, are stored in SQLite at
-`%LOCALAPPDATA%\PAWS AI\activity.sqlite3` by default. Detailed records expire
-after 24 hours; one local aggregate summary per completed day is retained for
-40 days. Expired details are deleted only after their daily summary is
-committed. No screenshots or permanent embeddings are stored.
+## AI Providers
 
-Monitoring configuration (retention defaults match the required policy):
+Configure providers inside **Dashboard → Settings** (or the tray menu). Every provider goes through `AIProviderManager`, which enforces privacy gates, credential lookup, capability negotiation, and resource suitability.
+
+| Provider | Mode | Default Endpoint | Credentials | Embeddings |
+| --- | --- | --- | --- | --- |
+| **Ollama** | Local | `http://127.0.0.1:11434` | None | Yes |
+| **LM Studio** | Local | `http://127.0.0.1:1234/v1` | Optional | Yes |
+| **llama.cpp** | Local | `http://127.0.0.1:8080/v1` | Optional | Yes |
+| **Custom OpenAI-Compatible** | Local or Cloud | `http://127.0.0.1:8000/v1` | Optional | Configurable |
+| **OpenAI** | Cloud | `https://api.openai.com/v1` | API key (DPAPI) | Yes |
+| **NVIDIA NIM** | Cloud | `https://integrate.api.nvidia.com/v1` | API key (DPAPI) | Yes |
+| **Google Gemini** | Cloud | `https://generativelanguage.googleapis.com/v1beta` | API key (DPAPI) | Yes |
+
+### Privacy & Fallback Policy
+
+- **`local_only_mode = True` by default:** blocks all cloud providers before any outbound request.
+- **`cloud_consent_granted = False` by default:** explicit consent is also required before using cloud APIs.
+- **No silent local-to-cloud fallback:** switching providers never silently relaxes privacy settings.
+- **Secure keys:** API keys are stored in **Windows Credential Manager** (DPAPI), never in SQLite or `QSettings`, and never displayed back in the UI.
+- **No provider configured:** rule-based classification, deterministic analytics, and keyword-based memory fallback continue working normally.
+
+See [docs/user-guide/ai-providers.md](docs/user-guide/ai-providers.md) for detailed setup and official API references.
+
+---
+
+## Privacy & Security
+
+- **User-controlled:** Monitoring, AI inference, and semantic memory all default to **off**.
+- **RAM-only screenshots:** Never persisted to disk.
+- **Best-effort filtering:** Excludes lock screens, password managers, sensitive window titles, and credential/token patterns in OCR text. Filtering is best-effort and cannot guarantee detection of every sensitive application or secret.
+- **Local storage:** SQLite database at `%LOCALAPPDATA%\PAWS AI\activity.sqlite3` (`WAL` mode). Detailed observations (including non-suppressed OCR text) expire after **24 hours** once summarized; daily summaries and opt-in semantic memories expire after **40 days**.
+- **No raw OCR in memory or dashboard:** Semantic memory stores only derived summaries and optional `float32` vectors, and excludes PII/credential patterns.
+- **Explicit deletion:** Confirmed controls for deleting a single day, a single memory, all semantic memories, or all local data.
+
+Full details and known limitations: [docs/user-guide/privacy.md](docs/user-guide/privacy.md) and [SECURITY.md](SECURITY.md).
+
+---
+
+## Configuration Reference
+
+All defaults are documented in [.env.example](.env.example). Copy it to `.env` only when overriding settings via environment variables.
+
+### Application & Hotkeys
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `PAWS_MONITORING_ENABLED` | `0` | Start monitoring automatically (`1`/`true`/`yes`/`on`) |
-| `PAWS_CAPTURE_INTERVAL_SECONDS` | `5` | Base foreground-window capture interval |
-| `PAWS_MAX_CAPTURE_INTERVAL_SECONDS` | `60` | Maximum interval after unchanged screens |
-| `PAWS_IDLE_THRESHOLD_SECONDS` | `120` | Time without input before recording idle |
-| `PAWS_IDLE_INTERVAL_SECONDS` | `60` | Sampling interval while idle |
-| `PAWS_DETAIL_RETENTION_HOURS` | `24` | Rolling detailed-observation retention |
-| `PAWS_SUMMARY_RETENTION_DAYS` | `40` | Daily-summary retention from generation |
-| `PAWS_ACTIVITY_DATABASE` | `%LOCALAPPDATA%\PAWS AI\activity.sqlite3` | SQLite database path |
-| `PAWS_DATA_DIR` | `%LOCALAPPDATA%\PAWS AI` | Default data directory when no database path is set |
-| `PAWS_EXCLUDED_PROCESSES` | *(built-in sensitive apps)* | Additional comma-separated process names |
-| `PAWS_SENSITIVE_TITLE_TERMS` | *(built-in sensitive terms)* | Additional comma-separated window-title terms |
+| `PAWS_HOTKEY_TOGGLE` | `<ctrl>+<alt>+p` | Toggle desktop pet visibility |
+| `PAWS_HOTKEY_QUIT` | `<ctrl>+<alt>+q` | Quit PAWS AI cleanly |
+| `PAWS_MOVEMENT_SPEED` | `85.0` | Pet walking speed (pixels/sec) |
+| `PAWS_MOVEMENT_INTERVAL_MS` | `16` | Animation timer interval (ms) |
+| `PAWS_DATA_DIR` | `%LOCALAPPDATA%\PAWS AI` | User-writable data directory |
+| `PAWS_ACTIVITY_DATABASE` | `%LOCALAPPDATA%\PAWS AI\activity.sqlite3` | SQLite database file path |
 
-After installing the monitoring dependencies above, run the complete test suite,
-including monitoring tests, from PowerShell:
+### Monitoring & Retention
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `PAWS_MONITORING_ENABLED` | `0` | Start monitoring at launch (`1` requires visible tray) |
+| `PAWS_CAPTURE_INTERVAL_SECONDS` | `5.0` | Base capture interval while active |
+| `PAWS_MAX_CAPTURE_INTERVAL_SECONDS` | `60.0` | Backoff cap for unchanged screens |
+| `PAWS_IDLE_THRESHOLD_SECONDS` | `120.0` | Inactivity threshold for idle state |
+| `PAWS_IDLE_INTERVAL_SECONDS` | `60.0` | Sampling interval while idle |
+| `PAWS_DETAIL_RETENTION_HOURS` | `24` | Detail observation retention after summary commit |
+| `PAWS_SUMMARY_RETENTION_DAYS` | `40` | Daily summary retention |
+| `PAWS_EXCLUDED_PROCESSES` | *(built-in defaults)* | Extra comma-separated excluded executables |
+| `PAWS_SENSITIVE_TITLE_TERMS` | *(built-in defaults)* | Extra comma-separated excluded title terms |
+
+### AI Providers
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `PAWS_LOCAL_AI_ENABLED` | `0` | Enable AI-assisted classification |
+| `PAWS_ACTIVITY_INSIGHTS_ENABLED` | `0` | Enable AI-generated daily summary recommendations |
+| `PAWS_AI_PROVIDER` | `ollama` | Primary provider ID |
+| `PAWS_AI_FALLBACK_PROVIDER` | *(empty)* | Optional explicit fallback provider ID |
+| `PAWS_AI_FALLBACK_MODEL` | *(empty)* | Optional fallback model name |
+| `PAWS_LOCAL_ONLY` | `1` | Block all cloud providers when `1` |
+| `PAWS_CLOUD_CONSENT` | `0` | Explicit consent for cloud metadata transmission |
+| `PAWS_OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Ollama endpoint |
+| `PAWS_LMSTUDIO_BASE_URL` | `http://127.0.0.1:1234/v1` | LM Studio server endpoint |
+| `PAWS_LLAMACPP_BASE_URL` | `http://127.0.0.1:8080/v1` | llama.cpp server endpoint |
+| `PAWS_CUSTOM_AI_BASE_URL` | `http://127.0.0.1:8000/v1` | Custom OpenAI-compatible endpoint |
+
+### Semantic Memory
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `PAWS_SEMANTIC_MEMORY_ENABLED` | `0` | Enable opt-in semantic memory |
+| `PAWS_EMBEDDING_PROVIDER` | *(empty = primary)* | Override embedding provider ID |
+| `PAWS_EMBEDDING_MODEL` | *(empty = safe default)* | Embedding model name (never auto-downloaded) |
+| `PAWS_MEMORY_RETENTION_DAYS` | `40` | Semantic memory retention (`1–365`) |
+
+---
+
+## Troubleshooting
+
+- **App fails to start / missing packages:** verify Python 3.12+ and run `python -m pip check`.
+- **OCR worker unavailable:** install `.[monitoring]` and inspect **Privacy → System & Monitoring Diagnostics**.
+- **Ollama unavailable / model missing:** ensure Ollama is running and pull models manually (`ollama list`, `ollama pull <model>`).
+- **Insufficient RAM:** choose a smaller model (e.g., `qwen3:0.6b`), use rules-only mode, or configure a consented cloud provider.
+- **Cloud auth / privacy block:** check **Local-only mode**, **Cloud consent**, and re-enter your API key in **Settings**.
+
+Full troubleshooting guide: [docs/getting-started/troubleshooting.md](docs/getting-started/troubleshooting.md).
+
+---
+
+## Development
 
 ```powershell
+# Install dev & monitoring extras
+python -m pip install -e ".[monitoring,dev]"
+
+# Offline Python tests
 $env:QT_QPA_PLATFORM = "offscreen"
-python -m unittest discover -s tests -v
+pytest -q -m "not requires_ollama"
 Remove-Item Env:QT_QPA_PLATFORM
+
+# JavaScript renderer tests (requires Node.js)
+node --test src\paws_ai\pet\rendering\test\*.test.js
+
+# Lint, type check, and wheel build
+ruff check src tests
+mypy src/paws_ai
+python -m pip wheel --no-deps --no-build-isolation -w dist .
 ```
 
-The monitoring tests use mocked window metadata and MSS frames; they do not
-capture the user's desktop. `python -m compileall -q paws_ai tests` checks Python
-syntax, `python -m pip check` checks installed Python dependency consistency,
-and `npm run build --prefix paws_ai/rendering` rebuilds the checked-in Three.js
-bundle.
+See [docs/development/setup.md](docs/development/setup.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
-The checked-in renderer bundle runs without Node.js. Renderer tests use Node's
-built-in test runner. To run them and rebuild the bundle after editing the
-renderer, install Node.js and run:
+---
 
-```powershell
-npm ci --prefix paws_ai/rendering
-npm test --prefix paws_ai/rendering
-npm run build --prefix paws_ai/rendering
-```
+## Contributing
 
-The pet starts in the lower-right area of the primary screen. It randomly walks
-to screen-wide destinations, occasionally targets an edge, varies its walking
-speed, and pauses for randomized idle behaviors. Its transparent window may
-overhang monitor edges slightly so the visible cat can approach them. Left
-mouse dragging moves the pet between monitors and pauses it briefly after
-release. Renderer mouse input is reserved for dragging. The existing
-`Ctrl+Alt+P` and `Ctrl+Alt+Q` global shortcuts remain unchanged.
+Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), and [SECURITY.md](SECURITY.md) before opening an issue or pull request.
 
-The production GLB has a 19-bone rig, 13 skeletal clips, and embedded albedo and
-ORM textures. It includes a 7,188-triangle LOD0 and a 2,452-triangle LOD1; the
-desktop pet uses LOD1 to keep rendering costs low at its 190 × 190 pixel size.
-The renderer preserves the model's materials and sRGB texture handling. Behavior
-states map to clips as follows:
+---
 
-| Behavior | Animation |
-| --- | --- |
-| Idle | `idle` |
-| Walking | `walk` |
-| Jumping | `jump` (one-shot) |
-| Thinking / curious | `idle_alt` |
-| Sleeping | `sleep` |
-| Excited | `run` |
-| Working | `sit` |
+## License
 
-Transitions cross-fade, repeated state updates do not restart a clip, and
-unavailable clips fall back to an available idle/sit/walk clip. Procedural
-whole-model breathing, sway, movement anticipation, and settling remain
-delta-time based, capped at 24 rendered frames per second, reduced when the
-system requests reduced motion, and paused while the pet window is hidden.
+A root project license has **not yet been selected** by the project owner. No open-source license grant is implied for the application source code until a root `LICENSE` file is added.
 
-Default global shortcuts:
+Third-party asset licenses remain intact — see [docs/ASSET_LICENSES.md](docs/ASSET_LICENSES.md) (the production 3D cat model in `assets/pet/cat.glb` is CC0 1.0 under [assets/pet/LICENSE.txt](assets/pet/LICENSE.txt)).
 
-- `Ctrl+Alt+P`: show or hide the pet
-- `Ctrl+Alt+Q`: exit
+---
 
-Configure shortcuts and movement using environment variables:
+## Acknowledgements
 
-| Variable | Default | Description |
-| --- | --- | --- |
-| `PAWS_HOTKEY_TOGGLE` | `<ctrl>+<alt>+p` | Global show/hide shortcut (`pynput` format) |
-| `PAWS_HOTKEY_QUIT` | `<ctrl>+<alt>+q` | Global exit shortcut (`pynput` format) |
-| `PAWS_MOVEMENT_SPEED` | `85` | Base pet movement speed in pixels per second; each walk varies from 70% to 130% |
-| `PAWS_MOVEMENT_INTERVAL_MS` | `16` | Movement update interval |
-
-## Phase 3 companion behavior
-
-Open **Pet settings...** from the system-tray menu to choose Playful, Calm, or
-Curious behavior; enable or disable autonomous behavior and cursor interaction;
-and adjust animation frequency, movement frequency, sleep behavior, and
-interaction sensitivity. Preferences persist between launches with Qt settings.
-Setting a frequency or sensitivity to zero disables that behavior.
-
-Playful pets choose energetic states more often and walk slightly faster; Calm
-pets rest and sleep more often and walk more slowly; Curious pets look around
-and explore more often. Clicking triggers the available `call` clip, while a
-completed drag produces a short curious reaction. The pet samples the local
-cursor position at its existing pose-update cadence and eases its head/body
-orientation in the renderer; cursor approach is occasional, range-limited, and
-only starts when autonomous movement is due.
-
-Behavior priorities keep user reactions above autonomous choices. Dragging and
-hidden-window states suspend autonomous transitions; the renderer is paused
-while hidden. The typed `PetEvent` boundary receives conservative focus,
-inactivity, and break signals from the Phase 4 analyzer. Goal-completion events
-remain available to future integrations and are not inferred from screen text.
-
-The Vuena cat has actual clips `idle`, `idle_alt`, `walk`, `run`, `jump`, `eat`,
-`sit`, `sleep`, `attack`, `call`, `hit`, `death`, and `assist`. This model has no
-standalone blink or stretch clip; those motions are not fabricated.
-
-| Behavior state | Animation |
-| --- | --- |
-| Idle | `idle` |
-| Walking | `walk` |
-| Jumping / goal completed | `jump` (one-shot) |
-| Thinking / curious / looking | `idle_alt` |
-| Sitting / working | `sit` |
-| Eating | `eat` |
-| Click interaction | `call` (one-shot) |
-| Sleeping | `sleep` |
-| Excited | `run` |
-
-## Phase 4 activity intelligence
-
-The monitor remains off until enabled separately from **Local AI settings...**
-in the tray. Rule-based classification works without Ollama. The local-model
-option defaults off; Ollama and a model must already be installed, and PAWS AI
-never downloads either.
-
-The classifier reuses the existing `ActivityObservation` pipeline and only
-submits bounded application, window-title, optional OCR, timestamp, and prior
-category fields. It never submits screenshots, opens files, executes commands,
-or contacts a non-loopback host. Ollama requests are restricted to
-`127.0.0.1:11434`, use JSON output, short context/output limits, and a request
-timeout. Only one inference can run at a time. A bounded queue, duplicate
-classification cache, inference cooldown, cancellation on pause, and a
-conservative memory headroom check keep workload bounded.
-
-Rule-based categories are `coding`, `learning`, `data_science`, `research`,
-`job_search`, `communication`, `entertainment`, `administration`, `other`, and
-`unknown`. An application name alone is not sufficient evidence. Ambiguous
-observations may use Ollama only when local AI is enabled, a matching model is
-installed, OCR use is allowed, and system memory meets the conservative
-preflight requirement. Malformed or unsupported model output is rejected;
-rule-based classification remains available when runtime, model, or memory
-requirements are not met.
-
-`ProductivityAnalyzer` keeps a bounded in-memory window for category durations,
-focus sessions, application switching, inactivity, and possible distractions.
-Communication and administrative activity are neutral; entertainment is marked
-only as a *potential* distraction after repeated, confident observations.
-Productivity events feed the existing pet behavior controller. These live
-signals are not persisted as new summaries, and no Phase 4 dashboard is added.
-
-The existing 24-hour detailed-observation retention and 40-day local daily
-aggregate retention are unchanged. Screenshots remain in memory only; extracted
-OCR remains subject to existing sensitive-content suppression and the 24-hour
-detail retention. The daily aggregate implementation predates Phase 4; this
-phase adds no LLM-generated daily, weekly, or monthly summaries and no permanent
-embeddings.
-
-Open **Local AI settings...** to choose an installed model, enable/disable
-Ollama inference, set the minimum inference interval and confidence threshold,
-disable OCR-based classification, or disable in-memory insights. Settings are
-stored with Qt application preferences. Monitoring still requires its separate
-explicit opt-in.
-
-### Current local-runtime verification
-
-Ollama `0.33.3` and several local models were discovered on the development
-machine. The smallest installed general instruction candidate was `qwen3:8b`
-(5.23 GB on disk). Free system memory was observed between 0.8 GB and 2.8 GB
-while the RTX 3050 reported 4 GB VRAM, so loading or benchmarking the model was
-intentionally avoided. Model latency, actual inference memory use,
-and end-to-end Windows activity classification are **NOT TESTED**. See
-[the Phase 4 architecture audit](docs/phase4-architecture-audit.md) for model
-inventory and the selection rationale.
+Built with [PySide6](https://doc.qt.io/qtforpython-6/), [Three.js](https://threejs.org/), [NumPy](https://numpy.org/), [pynput](https://github.com/moses-palmer/pynput), [MSS](https://github.com/BoboTiG/python-mss), [OpenCV](https://opencv.org/), [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR), and the CC0 *Cute Pets & Wildlife FREE Sample* cat model by Vuena.

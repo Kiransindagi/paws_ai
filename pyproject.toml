@@ -3,7 +3,6 @@ name = "paws-ai"
 version = "0.1.0"
 description = "Local-first Windows desktop companion with opt-in activity monitoring"
 readme = "README.md"
-license = {text = "MIT"}
 requires-python = ">=3.12"
 authors = [
     {name = "PAWS AI Contributors"},
@@ -12,7 +11,6 @@ classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Win32 (MS Windows)",
     "Intended Audience :: End Users/Desktop",
-    "License :: OSI Approved :: MIT License",
     "Operating System :: Microsoft :: Windows",
     "Programming Language :: Python :: 3.12",
     "Topic :: Desktop Environment",
@@ -20,6 +18,7 @@ classifiers = [
 dependencies = [
     "PySide6>=6.7,<7",
     "pynput>=1.7.7,<2",
+    "numpy>=1.26,<2",
 ]
 
 [project.optional-dependencies]
@@ -41,9 +40,9 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/paws-ai/paws-ai"
-Issues = "https://github.com/paws-ai/paws-ai/issues"
-Repository = "https://github.com/paws-ai/paws-ai"
+Homepage = "https://github.com/Kiransindagi/paws_ai"
+Issues = "https://github.com/Kiransindagi/paws_ai/issues"
+Repository = "https://github.com/Kiransindagi/paws_ai"
 
 [project.gui-scripts]
 paws-ai = "paws_ai.app.bootstrap:main"
@@ -64,6 +63,7 @@ include = ["paws_ai*"]
 
 [tool.setuptools.data-files]
 "share/paws_ai/assets/pet" = ["assets/pet/cat.glb", "assets/pet/LICENSE.txt"]
+"share/paws_ai/assets/branding" = ["assets/branding/paws-ai-logo.png"]
 
 [tool.ruff]
 line-length = 100

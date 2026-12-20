@@ -80,6 +80,11 @@ def pet_model_path(filename: str = _PET_MODEL_DEFAULT) -> Path:
     return assets_dir() / "pet" / filename
 
 
+def branding_logo_path(filename: str = "paws-ai-logo.png") -> Path:
+    """Return the path to the official PAWS AI branding logo asset."""
+    return assets_dir() / "branding" / filename
+
+
 def renderer_web_dir() -> Path:
     """Resolve the packaged Three.js renderer web directory."""
     traversable = resources.files("paws_ai.pet.rendering").joinpath("web")

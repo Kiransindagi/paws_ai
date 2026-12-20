@@ -1,27 +1,26 @@
 # Security Policy
 
-## Supported versions
+## Supported Versions
 
-PAWS AI has not yet published a stable release. Security fixes target the
-`main` branch.
+PAWS AI has not yet published a stable public release. Security fixes target the `main` branch.
 
-## Reporting a vulnerability
+## Reporting a Vulnerability
 
-Please do not open a public issue for a security problem. Report it privately
-to the maintainer through a GitHub private security advisory on the project
-repository. Include the affected file or feature, steps to reproduce, and the
-impact you observed.
+Please do **not** open a public issue for a security vulnerability. Report it privately through a GitHub private security advisory on [https://github.com/Kiransindagi/paws_ai](https://github.com/Kiransindagi/paws_ai) with:
+
+- Affected module or feature
+- Steps to reproduce
+- Observed impact
 
 We aim to acknowledge reports within 7 days.
 
-## Scope of particular concern
+## Areas of Particular Concern
 
-- Any path that captures the screen while monitoring is disabled.
-- Any transmission of screenshots, OCR text, window titles or activity data
-  off the machine.
-- Ollama requests that leave loopback (`127.0.0.1`).
-- Exclusion or sensitive-data filters that can be bypassed.
-- Database or retention bugs that delete unsummarized observations.
+- Any code path capturing the screen while monitoring is disabled.
+- Any bypass of `AIProviderManager` privacy gates (`local_only_mode`, `cloud_consent_granted`, or silent local-to-cloud fallback).
+- Any leakage of API keys or credentials into SQLite, `QSettings`, logs, exceptions, or UI error messages.
+- Any transmission of screenshots, excluded-window content, or suppressed sensitive OCR text.
+- Any regression in retention or deletion cascades that leaves orphaned observations or embeddings.
+- Any bypass of pre-capture exclusions or OCR sensitive-content filtering.
 
-Known limitations of the privacy filters are documented in the README. They are
-best-effort and are not a guarantee against capturing sensitive content.
+Known limitations of the best-effort privacy filters and unencrypted local SQLite storage are documented in [docs/user-guide/privacy.md](docs/user-guide/privacy.md).
