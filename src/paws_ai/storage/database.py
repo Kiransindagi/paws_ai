@@ -172,7 +172,10 @@ class ActivityStore:
                     int(observation.ocr_suppressed_sensitive),
                 ),
             )
-            return int(cursor.lastrowid)
+            rowid = cursor.lastrowid
+            if rowid is None:
+                raise sqlite3.DatabaseError("SQLite insert did not return a row ID.")
+            return int(rowid)
 
     def update_classification(
         self,

@@ -12,12 +12,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
-from paws_ai.storage.database import ActivityStore
-from paws_ai.monitoring.models import ActivityObservation
 from paws_ai.core.taxonomy import (
     classify_productivity as _taxonomy_classify_productivity,
 )
 from paws_ai.core.taxonomy import normalize_stored_category
+from paws_ai.monitoring.models import ActivityObservation
+from paws_ai.storage.database import ActivityStore
 
 _MAX_PERSISTED_SWITCHES = 200
 

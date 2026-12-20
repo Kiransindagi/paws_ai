@@ -355,7 +355,7 @@ class GeminiProvider:
                     "Gemini returned an invalid embedding vector.",
                     provider_id="gemini",
                 )
-            vectors = (_parse_vector(values),)
+            vectors: tuple[tuple[float, ...], ...] = (_parse_vector(values),)
         else:
             batch_payload = {
                 "requests": [
@@ -507,13 +507,21 @@ class GeminiProvider:
 
 
 def _parse_vector(values: list[object]) -> tuple[float, ...]:
-    try:
-        return tuple(float(item) for item in values)
-    except (TypeError, ValueError) as error:
-        raise InvalidResponseError(
-            "Gemini embedding vector must contain numeric values.",
-            provider_id="gemini",
-        ) from error
+    result: list[float] = []
+    for item in values:
+        if isinstance(item, bool) or not isinstance(item, (int, float, str)):
+            raise InvalidResponseError(
+                "Gemini embedding vector must contain numeric values.",
+                provider_id="gemini",
+            )
+        try:
+            result.append(float(item))
+        except ValueError as error:
+            raise InvalidResponseError(
+                "Gemini embedding vector must contain numeric values.",
+                provider_id="gemini",
+            ) from error
+    return tuple(result)
 
 
 __all__ = ["DEFAULT_GEMINI_BASE_URL", "GeminiProvider"]

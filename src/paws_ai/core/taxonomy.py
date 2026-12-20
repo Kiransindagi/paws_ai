@@ -7,10 +7,10 @@ classification, analytics, summaries, and the dashboard agree on every label.
 
 from __future__ import annotations
 
-from enum import Enum
+from enum import StrEnum
 
 
-class ActivityCategory(str, Enum):
+class ActivityCategory(StrEnum):
     CODING = "coding"
     LEARNING = "learning"
     DATA_SCIENCE = "data_science"

@@ -32,9 +32,9 @@ from paws_ai.intelligence.service import ActivityIntelligenceController
 from paws_ai.intelligence.settings import LocalAISettings
 from paws_ai.intelligence.settings_dialog import LocalAISettingsDialog
 from paws_ai.intelligence.settings_store import LocalAISettingsStore
-from paws_ai.storage.database import ActivityStore
 from paws_ai.monitoring.models import ActivityObservation
 from paws_ai.pet.events import PetEventType
+from paws_ai.storage.database import ActivityStore
 
 
 def _observation(
@@ -218,16 +218,18 @@ class ActivityClassifierTests(unittest.TestCase):
     def test_model_rejects_invalid_confidence(self) -> None:
         observation = _observation(title="Python lesson")
         for confidence in (True, float("nan"), -0.01, 1.01, 10**10000):
-            with self.subTest(confidence=confidence):
-                with self.assertRaisesRegex(InvalidClassification, "confidence"):
-                    self.classifier.from_model_response(
-                        {
-                            "activity": "learning",
-                            "confidence": confidence,
-                            "evidence_fields": ["window_title"],
-                        },
-                        observation,
-                        confidence_threshold=0.7,
+            with (
+                self.subTest(confidence=confidence),
+                self.assertRaisesRegex(InvalidClassification, "confidence"),
+            ):
+                self.classifier.from_model_response(
+                    {
+                        "activity": "learning",
+                        "confidence": confidence,
+                        "evidence_fields": ["window_title"],
+                    },
+                    observation,
+                    confidence_threshold=0.7,
                     )
 
     def test_model_rejects_unsupported_evidence_and_extra_claims(self) -> None:

@@ -10,11 +10,11 @@ from datetime import datetime, timedelta
 from PySide6.QtCore import QObject, Signal
 
 from paws_ai.core.config import Settings
-from paws_ai.intelligence.summaries.builder import build_daily_summary
-from paws_ai.storage.database import ActivityStore
 from paws_ai.core.diagnostics import log_monitor_stage
+from paws_ai.intelligence.summaries.builder import build_daily_summary
 from paws_ai.monitoring.models import ActivityObservation, MonitoringHealth
 from paws_ai.monitoring.pipeline import ActivityPipeline
+from paws_ai.storage.database import ActivityStore
 from paws_ai.storage.retention import RetentionManager, SummaryGenerator
 
 logger = logging.getLogger(__name__)
@@ -23,14 +23,14 @@ PipelineFactory = Callable[[Settings], ActivityPipeline]
 
 
 def create_default_pipeline(settings: Settings) -> ActivityPipeline:
-    from paws_ai.monitoring.capture.screen import MSSScreenCapture
-    from paws_ai.monitoring.privacy.exclusions import ExclusionPolicy
     from paws_ai.monitoring.capture.idle import WindowsIdleDetector
-    from paws_ai.monitoring.ocr.processor import OCRProcessor
-    from paws_ai.monitoring.ocr.worker import SubprocessOCRRecognizer
-    from paws_ai.monitoring.scheduler import CaptureScheduler
+    from paws_ai.monitoring.capture.screen import MSSScreenCapture
     from paws_ai.monitoring.capture.vision import OpenCVScreenChangeDetector
     from paws_ai.monitoring.capture.windows import WindowsForegroundWindowProvider
+    from paws_ai.monitoring.ocr.processor import OCRProcessor
+    from paws_ai.monitoring.ocr.worker import SubprocessOCRRecognizer
+    from paws_ai.monitoring.privacy.exclusions import ExclusionPolicy
+    from paws_ai.monitoring.scheduler import CaptureScheduler
 
     return ActivityPipeline(
         window_provider=WindowsForegroundWindowProvider(),
@@ -66,6 +66,7 @@ class ActivityMonitoringController(QObject):
         parent: QObject | None = None,
         pipeline_factory: PipelineFactory = create_default_pipeline,
         summary_generator: SummaryGenerator | None = None,
+        cancel_active_work: Callable[[], None] | None = None,
     ) -> None:
         super().__init__(parent)
         self._settings = settings
@@ -77,6 +78,7 @@ class ActivityMonitoringController(QObject):
             summary_retention=timedelta(days=settings.summary_retention_days),
         )
         self._pipeline_factory = pipeline_factory
+        self._cancel_active_work = cancel_active_work
         self._state_lock = threading.Lock()
         self._requested = threading.Event()
         self._stop_requested = threading.Event()
@@ -220,6 +222,11 @@ class ActivityMonitoringController(QObject):
             self._stop_requested.set()
             self._wake.set()
             thread_started = self._thread.ident is not None
+        if self._cancel_active_work is not None:
+            try:
+                self._cancel_active_work()
+            except Exception:
+                logger.exception("Error cancelling active monitoring work during shutdown.")
         if thread_started:
             self._thread.join(max(0.0, timeout_seconds))
             if self._thread.is_alive():
@@ -273,12 +280,16 @@ class ActivityMonitoringController(QObject):
             )
             next_maintenance_at = time.monotonic() + 60.0
 
+        if self._stop_requested.is_set():
+            log_monitor_stage(logger, "worker_shutdown", True, observation_count=0)
+            return
+
         if store_ready:
             retention_started_at = time.perf_counter()
             try:
                 now = datetime.now().astimezone()
                 self._retention.recover_unfinished_jobs(now)
-                self._retention.run(now)
+                self._retention.run(now, stop_requested=self._stop_requested.is_set)
                 log_monitor_stage(
                     logger,
                     "retention_recovery",
@@ -353,7 +364,7 @@ class ActivityMonitoringController(QObject):
                     now = datetime.now().astimezone()
                     maintenance_stage = "retention_maintenance"
                     maintenance_started_at = time.perf_counter()
-                    self._retention.run(now)
+                    self._retention.run(now, stop_requested=self._stop_requested.is_set)
                     log_monitor_stage(
                         logger,
                         "retention_maintenance",

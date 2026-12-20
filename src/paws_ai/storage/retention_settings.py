@@ -8,7 +8,11 @@ RetentionManager reads its windows once at construction.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from paws_ai.core.config import Settings
 
 from PySide6.QtCore import QSettings
 
@@ -50,8 +54,16 @@ class RetentionSettingsStore:
     def load(self) -> RetentionSettings:
         defaults = RetentionSettings()
         try:
-            detail = float(self._settings.value(self._DETAIL_KEY, defaults.detail_retention_hours))
-            summary = float(self._settings.value(self._SUMMARY_KEY, defaults.summary_retention_days))
+            raw_detail = self._settings.value(
+                self._DETAIL_KEY,
+                defaults.detail_retention_hours,
+            )
+            raw_summary = self._settings.value(
+                self._SUMMARY_KEY,
+                defaults.summary_retention_days,
+            )
+            detail = float(str(raw_detail))
+            summary = float(str(raw_summary))
             return RetentionSettings(detail, summary)
         except (TypeError, ValueError):
             # A stored value that fails validation falls back to the defaults.
@@ -63,14 +75,12 @@ class RetentionSettingsStore:
         self._settings.sync()
 
 
-def resolve_retention_settings(config, saved: RetentionSettings):
+def resolve_retention_settings(config: Settings, saved: RetentionSettings) -> Settings:
     """Return the config with retention values chosen by precedence.
 
     An explicitly set environment variable wins. Otherwise the saved value is
     used. Returns a copy of ``config`` with the resolved retention windows.
     """
-    from dataclasses import replace
-
     detail = (
         config.detail_retention_hours
         if config.detail_retention_from_env

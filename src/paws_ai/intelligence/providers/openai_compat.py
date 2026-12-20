@@ -48,6 +48,11 @@ DEFAULT_LLAMACPP_BASE_URL = "http://127.0.0.1:8080/v1"
 DEFAULT_CUSTOM_OPENAI_BASE_URL = "http://127.0.0.1:8000/v1"
 
 
+_BARE_HOST_PORT_RE = re.compile(
+    r"^(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+)(:\d+)?(/.*)?$"
+)
+
+
 def _parse_endpoint(
     base_url: str,
     *,
@@ -57,6 +62,8 @@ def _parse_endpoint(
     raw = base_url.strip()
     if not raw:
         raise ValueError("Provider base_url cannot be empty.")
+    if "://" not in raw and _BARE_HOST_PORT_RE.fullmatch(raw):
+        raw = f"http://{raw}"
     parsed = urlparse(raw)
     scheme = parsed.scheme.lower()
     if scheme not in {"http", "https"}:

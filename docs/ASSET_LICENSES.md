@@ -16,7 +16,7 @@ Status: **updated for release gate (2026-12-20)**. Verified via working-tree fil
 | `assets/pet_candidates/{comparison-report.md,evaluation.html,evaluation.js}` | No (evaluation harness, `3` files, `28,681` B) | Project-authored | Local comparison tools | Internal only. Excluded from wheel. |
 | `src/paws_ai/pet/rendering/web/scene.bundle.js` | Yes | Three.js `0.187.0` (MIT License) | Bundled from `node_modules/three`; exact MIT license text copied into `THIRD_PARTY_NOTICES.md` | **Cleared.** Full MIT notice bundled in wheel `dist-info/licenses/THIRD_PARTY_NOTICES.md`. |
 
-Total `assets/pet_candidates/`: **`26` files, `10,613,931` bytes (`10.12 MiB`)**, zero references in `src/`, excluded from built wheels.
+Total `assets/pet_candidates/`: **`26` files, `10,613,931` bytes (`10.12 MiB`)**, zero references in `src/`, **gitignored & removed from public Git history** (preserved locally and in external backup), excluded from built wheels.
 
 ## Resolved items
 
@@ -26,7 +26,7 @@ Total `assets/pet_candidates/`: **`26` files, `10,613,931` bytes (`10.12 MiB`)**
 
 ## Open items before public Git push / future binary bundles
 
-1. Decide whether to keep `assets/pet_candidates/` (specifically `gobkit-vol6/Proboscismonkey.glb` with unverified provenance and the `2` unextracted `.zip` archives) in the public Git repository. None of these files are shipped in wheels.
+1. `assets/pet_candidates/` (including `gobkit-vol6/Proboscismonkey.glb` with unverified provenance and the `2` unextracted `.zip` archives) and historical `assets/monkey/monkey_idle.png` are excluded from the public Git repository (`.gitignore` + history filtering) and preserved locally / in external backup.
 2. Re-check `assets/pet/cat.glb` after any model change. The CC0 waiver covers the sample archive files only; the full *Cute Pets & Wildlife* pack is licensed separately.
 3. If distributing a standalone frozen Windows executable (e.g., PyInstaller) rather than pip-installed packages, review `PySide6` (LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only) and `pynput` (LGPLv3) redistribution obligations.
 4. System fonts and externally downloaded OCR/LLM models are not audited here.

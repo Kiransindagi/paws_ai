@@ -3,7 +3,7 @@ import math
 import random
 import time
 from dataclasses import dataclass
-from enum import Enum, IntEnum
+from enum import IntEnum, StrEnum
 
 from paws_ai.pet.events import PetEvent, PetEventType
 from paws_ai.pet.preferences import Personality, PetPreferences
@@ -11,7 +11,7 @@ from paws_ai.pet.preferences import Personality, PetPreferences
 logger = logging.getLogger(__name__)
 
 
-class PetBehavior(str, Enum):
+class PetBehavior(StrEnum):
     IDLE = "idle"
     WALKING = "walking"
     JUMPING = "jumping"
@@ -277,9 +277,12 @@ class BehaviorController:
         if self._current_priority > BehaviorPriority.AUTONOMOUS:
             self._current_priority = BehaviorPriority.AUTONOMOUS
             self._next_behavior_at = now
-        if self._behavior is not PetBehavior.WALKING and now >= self._next_behavior_at:
-            if not self.set_behavior(self.choose_idle_behavior(now), now):
-                self._next_behavior_at = now + self._idle_interval()
+        if (
+            self._behavior is not PetBehavior.WALKING
+            and now >= self._next_behavior_at
+            and not self.set_behavior(self.choose_idle_behavior(now), now)
+        ):
+            self._next_behavior_at = now + self._idle_interval()
         return self._behavior
 
     def should_start_walking(self, now: float) -> bool:

@@ -1,8 +1,8 @@
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 
 
-class Personality(str, Enum):
+class Personality(StrEnum):
     PLAYFUL = "playful"
     CALM = "calm"
     CURIOUS = "curious"

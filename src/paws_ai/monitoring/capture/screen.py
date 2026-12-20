@@ -1,6 +1,6 @@
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from typing import Protocol
+from typing import Any, Protocol, cast
 
 from paws_ai.core.diagnostics import log_monitor_stage
 from paws_ai.monitoring.models import CapturedFrame
@@ -15,9 +15,10 @@ class _MSSShot(Protocol):
 
 
 class _MSSSession(Protocol):
-    monitors: Sequence[dict[str, int]]
+    @property
+    def monitors(self) -> Sequence[Mapping[str, Any]]: ...
 
-    def grab(self, monitor: Mapping[str, int]) -> _MSSShot: ...
+    def grab(self, monitor: dict[str, int], /) -> _MSSShot: ...
 
     def close(self) -> None: ...
 
@@ -37,8 +38,9 @@ class MSSScreenCapture:
                     "Screen capture dependencies are missing; install "
                     "requirements-monitoring.txt."
                 ) from error
-            session_factory = mss
-        self._session = session_factory()
+            self._session: _MSSSession = cast(_MSSSession, mss())
+        else:
+            self._session = session_factory()
 
     def capture(
         self,
@@ -64,13 +66,15 @@ class MSSScreenCapture:
 
         monitor = self._select_monitor(monitors, window_bounds)
         left, top, right, bottom = window_bounds
+        mon_left = int(monitor["left"])
+        mon_top = int(monitor["top"])
+        mon_width = int(monitor["width"])
+        mon_height = int(monitor["height"])
         region = {
-            "left": max(left, monitor["left"]),
-            "top": max(top, monitor["top"]),
-            "width": min(right, monitor["left"] + monitor["width"])
-            - max(left, monitor["left"]),
-            "height": min(bottom, monitor["top"] + monitor["height"])
-            - max(top, monitor["top"]),
+            "left": max(left, mon_left),
+            "top": max(top, mon_top),
+            "width": min(right, mon_left + mon_width) - max(left, mon_left),
+            "height": min(bottom, mon_top + mon_height) - max(top, mon_top),
         }
         if region["width"] <= 0 or region["height"] <= 0:
             log_monitor_stage(
@@ -92,9 +96,9 @@ class MSSScreenCapture:
 
     @staticmethod
     def _select_monitor(
-        monitors: Sequence[dict[str, int]],
+        monitors: Sequence[Mapping[str, Any]],
         bounds: tuple[int, int, int, int] | None,
-    ) -> dict[str, int]:
+    ) -> Mapping[str, Any]:
         if bounds is None:
             return monitors[0]
 
@@ -102,24 +106,23 @@ class MSSScreenCapture:
         center_x = (left + right) // 2
         center_y = (top + bottom) // 2
         for monitor in monitors:
-            monitor_right = monitor["left"] + monitor["width"]
-            monitor_bottom = monitor["top"] + monitor["height"]
-            if (
-                monitor["left"] <= center_x < monitor_right
-                and monitor["top"] <= center_y < monitor_bottom
-            ):
+            mon_left = int(monitor["left"])
+            mon_top = int(monitor["top"])
+            monitor_right = mon_left + int(monitor["width"])
+            monitor_bottom = mon_top + int(monitor["height"])
+            if mon_left <= center_x < monitor_right and mon_top <= center_y < monitor_bottom:
                 return monitor
 
-        def intersection_area(monitor: dict[str, int]) -> int:
+        def intersection_area(monitor: Mapping[str, Any]) -> int:
+            mon_left = int(monitor["left"])
+            mon_top = int(monitor["top"])
             width = max(
                 0,
-                min(right, monitor["left"] + monitor["width"])
-                - max(left, monitor["left"]),
+                min(right, mon_left + int(monitor["width"])) - max(left, mon_left),
             )
             height = max(
                 0,
-                min(bottom, monitor["top"] + monitor["height"])
-                - max(top, monitor["top"]),
+                min(bottom, mon_top + int(monitor["height"])) - max(top, mon_top),
             )
             return width * height
 

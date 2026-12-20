@@ -362,11 +362,6 @@ PAWS AI/
 
 ## 14. Release Readiness and Remaining Work
 
-- **Completed & verified:** Modular `src/` layout, Apache License 2.0 (`LICENSE` + `THIRD_PARTY_NOTICES.md` + PEP 639 `Apache-2.0` wheel metadata), wheel packaging & resource resolution, official branding, clean public docs (`0` broken links, `0` milestone leaks), GitHub templates, DB v2 → v3 migration suite, `330 passed / 2 skipped / 0 failed` offline suite, live Ollama `9/9`, OCR worker `11/11`, JS `5/5`, startup/shutdown `rc=0`.
-- **Blocked (owner action required before publishing):**
-  1. Decide whether unverified candidate archives under `assets/pet_candidates/` (`gobkit-vol6/Proboscismonkey.glb` and `2` `.zip` archives, already excluded from wheels) should stay in the public Git repository.
-  2. Reconcile the local repository with the existing GitHub repository (`https://github.com/Kiransindagi/paws_ai`) and push / create a release tag manually after owner review.
-- **Pending non-blocking improvements:**
-  - Clean up remaining repo-wide Ruff (`55` items) and MyPy (`37` items across `17` of `91` files).
-  - Run GitHub Actions CI + `pip-audit` after pushing.
+- **Completed & verified:** Modular `src/` layout, Apache License 2.0 (`LICENSE` + `THIRD_PARTY_NOTICES.md` + PEP 639 `Apache-2.0` wheel metadata), wheel packaging & resource resolution, official branding, clean public docs (`0` broken links, `0` milestone leaks), GitHub templates, DB v2 → v3 migration suite, `0` Ruff errors, `0` MyPy errors across `91` source files, scheme-less local endpoint normalization, clean shutdown cancellation (no `worker_still_running` stall), unverified `assets/pet_candidates/` & legacy `assets/monkey/` scrubbed from public Git history (preserved locally + backed up externally).
+- **Remaining non-blocking improvements:**
   - Tune CPU OCR latency, expand rule classification tables, decide `Q-001`, evaluate SQLite encryption at rest, and build a Windows installer bundle.

@@ -418,6 +418,11 @@ class LocalProvidersAndRegistryTests(unittest.TestCase):
         self.assertEqual(models[0].context_length, 4096)
 
         # Low-RAM host rejects local model safely via resources.py
+        bare_lm = create_lmstudio_provider(base_url="localhost:1234/v1")
+        self.assertEqual(bare_lm.base_url, "http://localhost:1234/v1")
+        with self.assertRaises(ValueError):
+            create_lmstudio_provider(base_url="ftp://localhost:1234/v1")
+
         manager = AIProviderManager(
             policy=ProviderPolicy(primary_provider_id="lmstudio", local_only_mode=True),
             hardware_probe=lambda: HardwareSnapshot(

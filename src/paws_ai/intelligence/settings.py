@@ -1,7 +1,13 @@
+from __future__ import annotations
+
 import math
 from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING
 
 from paws_ai.intelligence.providers.manager import ProviderPolicy
+
+if TYPE_CHECKING:
+    from paws_ai.core.config import Settings
 
 
 @dataclass(frozen=True)
@@ -104,7 +110,7 @@ class LocalAISettings:
         )
 
 
-def resolve_local_ai_settings(config, saved: LocalAISettings) -> LocalAISettings:
+def resolve_local_ai_settings(config: Settings, saved: LocalAISettings) -> LocalAISettings:
     """Resolve local AI preferences with explicit environment variable precedence.
 
     Mirrors ``resolve_retention_settings``: an explicitly set ``PAWS_*`` env var

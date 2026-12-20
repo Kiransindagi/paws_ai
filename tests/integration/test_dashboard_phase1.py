@@ -12,9 +12,9 @@ from PySide6.QtWidgets import QApplication
 from paws_ai.dashboard.data import DashboardData
 from paws_ai.dashboard.window import DashboardWindow
 from paws_ai.intelligence.summaries.builder import build_daily_summary
-from paws_ai.storage.database import ActivityStore
 from paws_ai.pet.preferences import Personality, PetPreferences
 from paws_ai.pet.preferences_store import PetPreferencesStore
+from paws_ai.storage.database import ActivityStore
 
 TODAY = date(2026, 12, 16)
 

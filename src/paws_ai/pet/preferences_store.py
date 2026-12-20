@@ -101,6 +101,9 @@ class PetPreferencesStore:
 
     def _read_int(self, name: str, default: int) -> int:
         value = self._settings.value(self._KEYS[name], default)
+        if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+            logger.warning("Ignoring invalid stored setting %s: %r", name, value)
+            return default
         try:
             parsed = int(value)
         except (TypeError, ValueError):

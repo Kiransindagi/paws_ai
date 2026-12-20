@@ -19,7 +19,7 @@ class PetSettingsDialog(QDialog):
     def __init__(
         self,
         preferences: PetPreferences,
-        parent=None,
+        parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Pet settings")

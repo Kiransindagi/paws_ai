@@ -6,9 +6,10 @@ from unittest.mock import patch
 
 import numpy as np
 
-from paws_ai.monitoring.capture.screen import MSSScreenCapture
-from paws_ai.monitoring.privacy.exclusions import ExclusionPolicy
 from paws_ai.monitoring.capture.idle import WindowsIdleDetector
+from paws_ai.monitoring.capture.screen import MSSScreenCapture
+from paws_ai.monitoring.capture.vision import OpenCVScreenChangeDetector
+from paws_ai.monitoring.capture.windows import WindowsForegroundWindowProvider
 from paws_ai.monitoring.models import (
     CapturedFrame,
     OCRResult,
@@ -16,9 +17,8 @@ from paws_ai.monitoring.models import (
 )
 from paws_ai.monitoring.ocr.processor import OCRProcessor, PaddleOCRRecognizer
 from paws_ai.monitoring.pipeline import ActivityPipeline
+from paws_ai.monitoring.privacy.exclusions import ExclusionPolicy
 from paws_ai.monitoring.scheduler import CaptureScheduler
-from paws_ai.monitoring.capture.vision import OpenCVScreenChangeDetector
-from paws_ai.monitoring.capture.windows import WindowsForegroundWindowProvider
 
 
 class _FakeRecognizer:

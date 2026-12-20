@@ -6,8 +6,8 @@ from datetime import datetime
 from typing import Protocol
 
 from paws_ai.core.diagnostics import log_monitor_stage, run_monitor_stage
-from paws_ai.monitoring.privacy.exclusions import ExclusionPolicy
 from paws_ai.monitoring.models import ActivityObservation, CapturedFrame, OCRResult, WindowContext
+from paws_ai.monitoring.privacy.exclusions import ExclusionPolicy
 from paws_ai.monitoring.scheduler import CaptureScheduler
 
 logger = logging.getLogger(__name__)
@@ -81,12 +81,13 @@ class ActivityPipeline:
     def start(self) -> None:
         starter = getattr(type(self._ocr), "start", None)
         if callable(starter):
-            self._ocr.start()
+            starter(self._ocr)
 
     def ocr_health(self) -> object | None:
         snapshot = getattr(type(self._ocr), "health_snapshot", None)
         if callable(snapshot):
-            return self._ocr.health_snapshot()
+            result: object = snapshot(self._ocr)
+            return result
         return None
 
     def poll(
@@ -232,11 +233,17 @@ class ActivityPipeline:
             else:
                 ocr_started_at = time.perf_counter()
                 process_cancellable = getattr(type(self._ocr), "process_cancellable", None)
-                ocr_call = (
-                    (lambda: self._ocr.process_cancellable(frame, cancelled=is_cancelled))
-                    if callable(process_cancellable)
-                    else (lambda: self._ocr.process(frame))
-                )
+                if callable(process_cancellable):
+                    def ocr_call() -> OCRResult:
+                        res: OCRResult = process_cancellable(
+                            self._ocr,
+                            frame,
+                            cancelled=is_cancelled,
+                        )
+                        return res
+                else:
+                    def ocr_call() -> OCRResult:
+                        return self._ocr.process(frame)
                 ocr_result = run_monitor_stage(
                     logger,
                     "ocr",

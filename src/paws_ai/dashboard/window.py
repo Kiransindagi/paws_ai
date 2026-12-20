@@ -11,7 +11,7 @@ import os
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import date
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from PySide6.QtGui import QCloseEvent, QIcon
 from PySide6.QtWidgets import (
@@ -63,11 +63,12 @@ ConfirmFn = Callable[[str, str], bool]
 
 
 class _SignalLike(Protocol):
-    def connect(self, slot: Callable[..., object]) -> object: ...
+    def connect(self, slot: Callable[..., Any]) -> Any: ...
 
 
 class _MonitoringLike(Protocol):
-    monitoring_changed: _SignalLike
+    @property
+    def monitoring_changed(self) -> _SignalLike: ...
 
     @property
     def is_enabled(self) -> bool: ...
@@ -76,7 +77,8 @@ class _MonitoringLike(Protocol):
 
 
 class _IntelligenceLike(Protocol):
-    runtime_status_changed: _SignalLike
+    @property
+    def runtime_status_changed(self) -> _SignalLike: ...
 
     def update_preferences(self, preferences: LocalAISettings) -> None: ...
 

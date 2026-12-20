@@ -43,8 +43,8 @@ Status key: **Verified** | **Needs work** | **Blocked** | **Not applicable**
 | Version metadata (`0.1.0`) | **Verified** | Consistent across `pyproject.toml` and About card |
 | Windows compatibility | **Verified** | Primary target platform (Python 3.12+) |
 | macOS / Linux support | **Not applicable** | Windows-only APIs used for monitoring, idle, and DPAPI credentials |
-| Repo-wide Ruff lint & format | **Needs work** | Modified modules pass cleanly; pre-existing repo-wide Ruff warnings remain (see `TEST_REPORT.md`) |
-| Repo-wide MyPy type check | **Needs work** | `dashboard/` and `intelligence/memory/` pass with 0 errors; pre-existing errors remain in older modules |
+| Repo-wide Ruff lint & format | **Verified** | `0` errors across `src` and `tests` (`All checks passed!`) |
+| Repo-wide MyPy type check | **Verified** | `0` errors across all `91` source files under `src/paws_ai` |
 
 ## 4. User Experience
 
@@ -66,5 +66,5 @@ Status key: **Verified** | **Needs work** | **Blocked** | **Not applicable**
 | Issue & PR templates | **Verified** | `.github/ISSUE_TEMPLATE/` and `.github/PULL_REQUEST_TEMPLATE.md` present |
 | GitHub Actions CI run | **Needs work** | Workflow updated locally; has not yet executed on GitHub Actions |
 | **Root project `LICENSE` decision** | **Verified** | Apache License 2.0 in root `LICENSE` (`Copyright 2026 Kiran Sindagi`), PEP 639 `license = "Apache-2.0"` in `pyproject.toml`, and `THIRD_PARTY_NOTICES.md` bundled in wheel |
-| Third-party asset provenance | **Needs work** | Bundled assets cleared (`cat.glb` CC0 1.0, Three.js MIT notice in `THIRD_PARTY_NOTICES.md`, `paws-ai-logo.png` owner branding); `assets/pet_candidates/gobkit-vol6/Proboscismonkey.glb` & `2` `.zip` archives remain unreviewed backups (excluded from wheel) |
+| Third-party asset provenance | **Verified** | Bundled assets cleared (`cat.glb` CC0 1.0, Three.js MIT notice in `THIRD_PARTY_NOTICES.md`, `paws-ai-logo.png` owner branding); unverified `assets/pet_candidates/` & legacy `assets/monkey/` excluded from public Git & wheels (preserved locally & backed up externally) |
 | Tagged public release & GitHub push | **Blocked** | Root `LICENSE` resolved; pending owner decision on candidate archives in public Git history and manual reconciliation/push to `https://github.com/Kiransindagi/paws_ai` |

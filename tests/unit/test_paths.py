@@ -42,9 +42,11 @@ class CorePathsTests(unittest.TestCase):
         self.assertTrue(example.is_file())
 
     def test_assets_dir_honors_env_override(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            with patch.dict(os.environ, {"PAWS_ASSETS_DIR": directory}, clear=False):
-                self.assertEqual(paths.assets_dir(), Path(directory))
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.dict(os.environ, {"PAWS_ASSETS_DIR": directory}, clear=False),
+        ):
+            self.assertEqual(paths.assets_dir(), Path(directory))
 
     def test_assets_dir_falls_back_to_installed_prefix_share(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -53,7 +55,11 @@ class CorePathsTests(unittest.TestCase):
             with (
                 patch.object(paths, "_find_checkout_root", return_value=None),
                 patch.object(paths.sys, "prefix", directory),
-                patch.dict(os.environ, {k: v for k, v in os.environ.items() if k != "PAWS_ASSETS_DIR"}, clear=True),
+                patch.dict(
+                    os.environ,
+                    {k: v for k, v in os.environ.items() if k != "PAWS_ASSETS_DIR"},
+                    clear=True,
+                ),
             ):
                 self.assertEqual(paths.assets_dir(), share_assets)
 

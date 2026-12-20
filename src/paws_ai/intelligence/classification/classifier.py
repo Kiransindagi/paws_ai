@@ -5,6 +5,7 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from paws_ai.core.taxonomy import parse_model_category
 from paws_ai.intelligence.models import (
     ActivityCategory,
     ActivityClassification,
@@ -12,7 +13,6 @@ from paws_ai.intelligence.models import (
     ClassifiedObservation,
 )
 from paws_ai.monitoring.models import ActivityObservation
-from paws_ai.core.taxonomy import parse_model_category
 
 MAX_OCR_CHARS = 4_000
 _MODEL_EVIDENCE_FIELDS = frozenset(
@@ -271,7 +271,7 @@ class ActivityClassifier:
                 tuple(dict.fromkeys(item for item in evidence if item)),
             )
 
-        if self._same_recent_context(observation, previous):
+        if previous is not None and self._same_recent_context(observation, previous):
             prior = previous.classification
             if prior.category is not ActivityCategory.UNKNOWN:
                 evidence = tuple(

@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.client
 import json
 import logging
+import re
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -124,8 +125,21 @@ class InferenceResponse:
     latency_seconds: float
 
 
+_BARE_HOST_PORT_RE = re.compile(
+    r"^(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+)(:\d+)?(/.*)?$"
+)
+
+
+def normalize_http_base_url(base_url: str) -> str:
+    """Prepend ``http://`` to bare ``host[:port][/path]`` local endpoints."""
+    raw = base_url.strip()
+    if raw and "://" not in raw and _BARE_HOST_PORT_RE.fullmatch(raw):
+        return f"http://{raw}"
+    return raw
+
+
 def _parse_base_url(base_url: str) -> tuple[str, int]:
-    parsed = urlparse(base_url.strip())
+    parsed = urlparse(normalize_http_base_url(base_url))
     if parsed.scheme != "http":
         raise ValueError("Ollama base_url must use the http scheme.")
     if not parsed.hostname:
@@ -195,7 +209,12 @@ class OllamaProvider:
 
     @property
     def base_url(self) -> str:
-        return f"http://{self._host}:{self._port}"
+        host = (
+            f"[{self._host}]"
+            if ":" in self._host and not self._host.startswith("[")
+            else self._host
+        )
+        return f"http://{host}:{self._port}"
 
     def check_health(self, *, timeout_seconds: float | None = None) -> ProviderHealth:
         started = time.perf_counter()

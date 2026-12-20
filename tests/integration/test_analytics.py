@@ -14,8 +14,8 @@ from paws_ai.intelligence.analytics.engine import (
     compute_rolling_history,
     format_duration,
 )
-from paws_ai.storage.database import ActivityStore
 from paws_ai.monitoring.models import ActivityObservation
+from paws_ai.storage.database import ActivityStore
 
 
 class TestFormatDuration:
@@ -178,7 +178,7 @@ class TestComputeDailyAnalytics:
         today = date.today()
         analytics = compute_daily_analytics(today, sample_observations)
 
-        # Should have 2 work sessions: first coding (2 obs), second coding (1 obs) - but need 3 minimum
+        # 2 coding obs in first group and 1 in second (both < 3 min minimum).
         # Actually first session has 2, second has 1 - both < 3, so no sessions
         assert len(analytics.work_sessions) == 0
 

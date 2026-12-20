@@ -7,12 +7,12 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QApplication
 
+from paws_ai.app.tray import PetTray
 from paws_ai.core.config import Settings
-from paws_ai.storage.database import ActivityStore
 from paws_ai.monitoring.models import ActivityObservation
 from paws_ai.monitoring.pipeline import PollResult
 from paws_ai.monitoring.service import ActivityMonitoringController
-from paws_ai.app.tray import PetTray
+from paws_ai.storage.database import ActivityStore
 
 
 class _FakePipeline:
@@ -232,7 +232,11 @@ class MonitoringControllerTests(unittest.TestCase):
                 deadline = time.monotonic() + 2.0
                 while time.monotonic() < deadline:
                     if cancelled is not None and cancelled():
-                        return type("_Res", (), {"observation": None, "next_interval_seconds": 5.0})()
+                        return type(
+                            "_Res",
+                            (),
+                            {"observation": None, "next_interval_seconds": 5.0},
+                        )()
                     time.sleep(0.01)
                 return type("_Res", (), {"observation": None, "next_interval_seconds": 5.0})()
 

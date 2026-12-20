@@ -1,8 +1,8 @@
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 
 
-class PetEventType(str, Enum):
+class PetEventType(StrEnum):
     PRODUCTIVITY_SESSION_STARTED = "productivity_session_started"
     PRODUCTIVITY_SESSION_COMPLETED = "productivity_session_completed"
     USER_INACTIVE = "user_inactive"

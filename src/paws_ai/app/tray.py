@@ -144,11 +144,13 @@ class PetTray:
                 8000,
             )
 
-    def _on_activated(self, reason) -> None:
+    def _on_activated(self, reason: object) -> None:
         reason_name = getattr(reason, "name", str(reason))
         logger.info("tray icon_activated reason=%s", reason_name)
         if reason == QSystemTrayIcon.ActivationReason.Trigger:
             self._toggle_callback()
-        elif reason == QSystemTrayIcon.ActivationReason.Context:
-            if not self.menu.isVisible():
-                self.menu.popup(QCursor.pos())
+        elif (
+            reason == QSystemTrayIcon.ActivationReason.Context
+            and not self.menu.isVisible()
+        ):
+            self.menu.popup(QCursor.pos())

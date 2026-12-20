@@ -67,9 +67,9 @@ THE SOFTWARE.
 
 ---
 
-## 4. Non-Distributed Repository Candidate & Backup Files (`assets/pet_candidates/`)
+## 4. Non-Distributed Local Candidate & Backup Files (`assets/pet_candidates/` — Excluded from Public Git & Wheels)
 
-These files exist in the local/repository tree for historical comparison and backup only. They are **not referenced by production source code** and are **excluded from built wheels** (`26` files, `10,613,931` bytes / `10.12 MiB` total).
+These files are kept **only locally on disk** (ignored via `.gitignore` and backed up externally outside the repository) for historical comparison. They are **not referenced by production source code**, **removed from the public Git history**, and **excluded from built wheels** (`26` files, `10,613,931` bytes / `10.12 MiB` total).
 
 | Subpath | Files | Bytes | Provenance / License Status | Notes |
 | --- | ---: | ---: | --- | --- |

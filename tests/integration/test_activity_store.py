@@ -5,8 +5,8 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from paws_ai.intelligence.summaries.builder import build_daily_summary
-from paws_ai.storage.database import ActivityStore
 from paws_ai.monitoring.models import ActivityObservation
+from paws_ai.storage.database import ActivityStore
 from paws_ai.storage.retention import RetentionManager, SummaryGenerationError
 
 
@@ -243,6 +243,61 @@ class ActivityStoreTests(unittest.TestCase):
 
         self.assertTrue(self.store.has_daily_summary(summary_date))
         self.assertEqual(self.store.observation_count(), 0)
+
+    def test_retention_run_stops_cleanly_when_stop_requested(self) -> None:
+        now = datetime(2026, 12, 12, 20, tzinfo=UTC)
+        self.store.add_observation(_observation(now - timedelta(days=2)))
+        self.store.add_observation(_observation(now - timedelta(days=1)))
+        calls: list[date] = []
+
+        def slow_gen(summary_date: date, observations: object, generated_at: datetime):
+            calls.append(summary_date)
+            raise AssertionError("Should not run once stop_requested is True")
+
+        manager = RetentionManager(self.store, summary_generator=slow_gen)
+        manager.recover_unfinished_jobs(now)
+        report = manager.run(now, stop_requested=lambda: True)
+        self.assertEqual(calls, [])
+        self.assertEqual(report.summaries_created, 0)
+        self.assertEqual(report.observations_deleted, 0)
+
+    def test_monitoring_shutdown_cancels_active_summary_without_stall(self) -> None:
+        import threading
+        import time
+
+        from paws_ai.core.config import Settings
+        from paws_ai.monitoring.service import ActivityMonitoringController
+
+        now = datetime.now().astimezone()
+        self.store.add_observation(_observation(now - timedelta(days=1)))
+        entered = threading.Event()
+        cancelled = threading.Event()
+
+        def cancellable_summary(
+            summary_date: date,
+            observations: object,
+            generated_at: datetime,
+        ):
+            entered.set()
+            if not cancelled.wait(timeout=4.0):
+                raise TimeoutError("cancel callback was never invoked")
+            raise RuntimeError("cancelled")
+
+        cfg = Settings(activity_database_path=self.store.path)
+        ctrl = ActivityMonitoringController(
+            cfg,
+            summary_generator=cancellable_summary,
+            cancel_active_work=cancelled.set,
+        )
+        ctrl.start_background()
+        self.assertTrue(entered.wait(timeout=3.0))
+        started = time.monotonic()
+        with self.assertLogs("paws_ai.monitoring.service", level="INFO") as logs:
+            ctrl.shutdown(timeout_seconds=2.0)
+        elapsed = time.monotonic() - started
+        self.assertTrue(cancelled.is_set())
+        self.assertLess(elapsed, 2.0)
+        self.assertFalse(any("worker_still_running" in m for m in logs.output))
 
 
 if __name__ == "__main__":

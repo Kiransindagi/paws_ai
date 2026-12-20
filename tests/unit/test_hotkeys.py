@@ -4,8 +4,8 @@ from unittest.mock import patch
 
 from PySide6.QtWidgets import QApplication
 
-from paws_ai.core.config import Settings
 from paws_ai.app.hotkeys import GlobalHotkeys
+from paws_ai.core.config import Settings
 
 
 class _FakeListener:

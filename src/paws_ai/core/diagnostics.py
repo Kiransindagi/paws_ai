@@ -2,9 +2,6 @@ import logging
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import TypeVar
-
-_T = TypeVar("_T")
 
 
 def log_monitor_stage(
@@ -30,14 +27,14 @@ def log_monitor_stage(
     )
 
 
-def run_monitor_stage(
+def run_monitor_stage[T](
     logger: logging.Logger,
     stage: str,
-    operation: Callable[[], _T],
+    operation: Callable[[], T],
     *,
-    succeeds: Callable[[_T], bool] | None = None,
+    succeeds: Callable[[T], bool] | None = None,
     failure_category: str = "stage_failed",
-) -> _T:
+) -> T:
     started_at = time.perf_counter()
     try:
         result = operation()

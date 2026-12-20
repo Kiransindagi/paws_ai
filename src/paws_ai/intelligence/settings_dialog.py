@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSpinBox,
     QVBoxLayout,
+    QWidget,
 )
 
 from paws_ai.core.credentials import (
@@ -51,7 +52,7 @@ class LocalAISettingsDialog(QDialog):
         self,
         preferences: LocalAISettings,
         runtime_status: RuntimeStatus,
-        parent=None,
+        parent: QWidget | None = None,
         *,
         credential_store: CredentialStore | None = None,
         connection_tester: ConnectionTester | None = None,

@@ -3,19 +3,19 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 
-from paws_ai.monitoring.models import ActivityObservation
 from paws_ai.core.taxonomy import ActivityCategory
+from paws_ai.monitoring.models import ActivityObservation
 
 
-class ClassificationSource(str, Enum):
+class ClassificationSource(StrEnum):
     RULES = "rules"
     LOCAL_MODEL = "local_model"
     CONTEXT = "context"
 
 
-class ProductivitySignal(str, Enum):
+class ProductivitySignal(StrEnum):
     PRODUCTIVE = "productive"
     NEUTRAL = "neutral"
     POTENTIAL_DISTRACTION = "potential_distraction"

@@ -25,15 +25,20 @@ class WindowsIdleDetector:
         last_input = self._last_input_provider()
         if isinstance(last_input, int) and not isinstance(last_input, bool):
             last_input_tick = last_input
-        elif isinstance(last_input, Sequence) and not isinstance(last_input, (str, bytes)) and last_input:
+        elif (
+            isinstance(last_input, Sequence)
+            and not isinstance(last_input, (str, bytes))
+            and last_input
+        ):
             first = last_input[0]
             if not isinstance(first, int) or isinstance(first, bool):
                 raise RuntimeError("PyWin32 returned an unreadable last-input value.")
             last_input_tick = first
         else:
-            last_input_tick = getattr(last_input, "dwTime", None)
-            if not isinstance(last_input_tick, int) or isinstance(last_input_tick, bool):
+            raw_tick = getattr(last_input, "dwTime", None)
+            if not isinstance(raw_tick, int) or isinstance(raw_tick, bool):
                 raise RuntimeError("PyWin32 returned an unreadable last-input value.")
+            last_input_tick = raw_tick
 
         current_tick = self._tick_count_provider()
         elapsed_ms = (current_tick - last_input_tick) & 0xFFFFFFFF

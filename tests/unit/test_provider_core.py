@@ -589,6 +589,15 @@ class PrivacyAndRoutingTests(unittest.TestCase):
 
 
 class OllamaProviderAndConfigTests(unittest.TestCase):
+    def test_ollama_normalizes_schemeless_host_port_and_rejects_bad_schemes(self) -> None:
+        provider = OllamaProvider(base_url="127.0.0.1:11434")
+        self.assertEqual(provider.base_url, "http://127.0.0.1:11434")
+        ipv6 = OllamaProvider(base_url="[::1]:11435")
+        self.assertEqual(ipv6.base_url, "http://[::1]:11435")
+        for bad in ("ftp://127.0.0.1:11434", "https://127.0.0.1:11434", "ftp:invalid"):
+            with self.assertRaises(ValueError):
+                OllamaProvider(base_url=bad)
+
     def test_ollama_implements_protocol_and_maps_errors(self) -> None:
         provider = OllamaProvider(base_url="http://127.0.0.1:11435")
         self.assertIs(LocalAIProvider, OllamaProvider)

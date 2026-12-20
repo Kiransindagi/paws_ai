@@ -13,8 +13,6 @@ from pathlib import Path
 import numpy as np
 
 from paws_ai.core.config import Settings
-from paws_ai.storage.database import ActivityStore
-from paws_ai.monitoring.privacy.exclusions import ExclusionPolicy
 from paws_ai.monitoring.models import CapturedFrame, MonitoringHealth, WindowContext
 from paws_ai.monitoring.ocr.processor import OCRProcessor
 from paws_ai.monitoring.ocr.worker import (
@@ -22,8 +20,10 @@ from paws_ai.monitoring.ocr.worker import (
     prepare_ocr_frame,
 )
 from paws_ai.monitoring.pipeline import ActivityPipeline
+from paws_ai.monitoring.privacy.exclusions import ExclusionPolicy
 from paws_ai.monitoring.scheduler import CaptureScheduler
 from paws_ai.monitoring.service import ActivityMonitoringController
+from paws_ai.storage.database import ActivityStore
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 

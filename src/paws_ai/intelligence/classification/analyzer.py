@@ -4,6 +4,7 @@ from collections import deque
 from dataclasses import replace
 from datetime import datetime, timedelta
 
+from paws_ai.core.taxonomy import PRODUCTIVE_CATEGORIES, UNPRODUCTIVE_CATEGORIES
 from paws_ai.intelligence.models import (
     ActivityCategory,
     ActivityClassification,
@@ -13,7 +14,6 @@ from paws_ai.intelligence.models import (
 )
 from paws_ai.monitoring.models import ActivityObservation
 from paws_ai.pet.events import PetEvent, PetEventType
-from paws_ai.core.taxonomy import PRODUCTIVE_CATEGORIES, UNPRODUCTIVE_CATEGORIES
 
 _PRODUCTIVE_CATEGORIES = PRODUCTIVE_CATEGORIES
 
@@ -220,7 +220,7 @@ class ProductivityAnalyzer:
             recent_switches = sum(
                 left.observation.application.casefold()
                 != right.observation.application.casefold()
-                for left, right in zip(recent_samples, recent_samples[1:])
+                for left, right in zip(recent_samples, recent_samples[1:], strict=False)
             )
 
         distraction_seconds = self._qualified_distraction_seconds()

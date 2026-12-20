@@ -2,7 +2,6 @@ import logging
 import math
 import random
 import time
-from pathlib import Path
 
 from PySide6.QtCore import QPoint, QRect, Qt, QTimer, Slot
 from PySide6.QtGui import (

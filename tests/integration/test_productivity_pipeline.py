@@ -18,29 +18,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication
 
-from paws_ai.intelligence.analytics.engine import (
-    AnalyticsEngine,
-    analytics_from_summary_payload,
-    compute_rolling_history,
-)
 from paws_ai.core.config import Settings
-from paws_ai.dashboard.data import DashboardData
-from paws_ai.dashboard.window import DashboardWindow
-from paws_ai.intelligence.classification.classifier import ActivityClassifier, InvalidClassification
-from paws_ai.intelligence.models import InferenceStatus
-from paws_ai.intelligence.providers.ollama import InferenceResponse, LocalAIError, LocalModel, RuntimeStatus
-from paws_ai.intelligence.service import ActivityIntelligenceController
-from paws_ai.intelligence.settings import LocalAISettings, resolve_local_ai_settings
-from paws_ai.intelligence.summaries.builder import (
-    RECOMMENDATION_KEYS,
-    SummaryPrompt,
-    build_local_summary,
-    build_summary_with_optional_ai,
-)
-from paws_ai.intelligence.summaries.builder import build_daily_summary
-from paws_ai.storage.database import ActivityStore
-from paws_ai.monitoring.models import ActivityObservation, MonitoringHealth
-from paws_ai.storage.retention import RetentionManager
 from paws_ai.core.taxonomy import (
     ActivityCategory,
     category_label,
@@ -48,6 +26,33 @@ from paws_ai.core.taxonomy import (
     normalize_stored_category,
     parse_model_category,
 )
+from paws_ai.dashboard.data import DashboardData
+from paws_ai.dashboard.window import DashboardWindow
+from paws_ai.intelligence.analytics.engine import (
+    AnalyticsEngine,
+    analytics_from_summary_payload,
+    compute_rolling_history,
+)
+from paws_ai.intelligence.classification.classifier import ActivityClassifier, InvalidClassification
+from paws_ai.intelligence.models import InferenceStatus
+from paws_ai.intelligence.providers.ollama import (
+    InferenceResponse,
+    LocalAIError,
+    LocalModel,
+    RuntimeStatus,
+)
+from paws_ai.intelligence.service import ActivityIntelligenceController
+from paws_ai.intelligence.settings import LocalAISettings, resolve_local_ai_settings
+from paws_ai.intelligence.summaries.builder import (
+    RECOMMENDATION_KEYS,
+    SummaryPrompt,
+    build_daily_summary,
+    build_local_summary,
+    build_summary_with_optional_ai,
+)
+from paws_ai.monitoring.models import ActivityObservation, MonitoringHealth
+from paws_ai.storage.database import ActivityStore
+from paws_ai.storage.retention import RetentionManager
 
 
 def _obs(
@@ -156,10 +161,20 @@ class ProductivityPipelineTests(unittest.TestCase):
             store = ActivityStore(Path(directory) / "activity.sqlite3")
             store.initialize()
             today = datetime.now().astimezone().date()
-            base = datetime(today.year, today.month, today.day, 9, 0, tzinfo=datetime.now().astimezone().tzinfo)
+            tz = datetime.now().astimezone().tzinfo
+            base = datetime(today.year, today.month, today.day, 9, 0, tzinfo=tz)
             for i in range(4):
-                store.add_observation(_obs(base + timedelta(minutes=i * 5), category="coding", duration=300.0))
-            store.add_observation(_obs(base + timedelta(minutes=25), app="Browser", category="entertainment", duration=180.0))
+                store.add_observation(
+                    _obs(base + timedelta(minutes=i * 5), category="coding", duration=300.0)
+                )
+            store.add_observation(
+                _obs(
+                    base + timedelta(minutes=25),
+                    app="Browser",
+                    category="entertainment",
+                    duration=180.0,
+                )
+            )
 
             engine = AnalyticsEngine(store)
             today_analytics = engine.get_today_analytics(today)
@@ -189,12 +204,24 @@ class ProductivityPipelineTests(unittest.TestCase):
             past_day = date(2026, 12, 10)
             base = datetime(past_day.year, past_day.month, past_day.day, 10, 0, tzinfo=tz)
             for i in range(3):
-                store.add_observation(_obs(base + timedelta(minutes=i * 5), category="coding", duration=600.0))
+                store.add_observation(
+                    _obs(base + timedelta(minutes=i * 5), category="coding", duration=600.0)
+                )
             store.add_observation(
-                _obs(base + timedelta(minutes=20), app="Slack.exe", category="communication", duration=300.0)
+                _obs(
+                    base + timedelta(minutes=20),
+                    app="Slack.exe",
+                    category="communication",
+                    duration=300.0,
+                )
             )
             store.add_observation(
-                _obs(base + timedelta(minutes=25), app="Video.exe", category="entertainment", duration=300.0)
+                _obs(
+                    base + timedelta(minutes=25),
+                    app="Video.exe",
+                    category="entertainment",
+                    duration=300.0,
+                )
             )
 
             manager = RetentionManager(store, summary_generator=build_daily_summary)
@@ -324,7 +351,11 @@ class ProductivityPipelineTests(unittest.TestCase):
 
         with self.assertRaisesRegex(InvalidClassification, "unsupported activity"):
             classifier.from_model_response(
-                {"activity": "command_execution", "confidence": 0.9, "evidence_fields": ["window_title"]},
+                {
+                    "activity": "command_execution",
+                    "confidence": 0.9,
+                    "evidence_fields": ["window_title"],
+                },
                 obs,
                 confidence_threshold=0.7,
             )
@@ -399,7 +430,12 @@ class ProductivityPipelineTests(unittest.TestCase):
                 version="0.33.3",
                 models=(LocalModel("qwen3:8b", int(5.2 * 1024**3)),),
             )
-            obs = _obs(datetime(2026, 12, 20, 10, 0, tzinfo=UTC), app="UnknownApp", title="misc", ocr_text="hello")
+            obs = _obs(
+                datetime(2026, 12, 20, 10, 0, tzinfo=UTC),
+                app="UnknownApp",
+                title="misc",
+                ocr_text="hello",
+            )
             fallback = controller._classifier.classify_rules(obs, None)
             result = controller._try_local_model(obs, fallback, controller._preferences, 0)
             self.assertEqual(result.category, fallback.category)
@@ -439,7 +475,10 @@ class ProductivityPipelineTests(unittest.TestCase):
             fallback = controller._classifier.classify_rules(suppressed, None)
             controller._try_local_model(suppressed, fallback, controller._preferences, 0)
             provider.chat_json.assert_not_called()
-            self.assertEqual(controller.inference_status.last_skip_reason, "ocr_suppressed_sensitive")
+            self.assertEqual(
+                controller.inference_status.last_skip_reason,
+                "ocr_suppressed_sensitive",
+            )
 
             # Provider failure retains rule result and records diagnostic state.
             normal = _obs(
@@ -474,9 +513,10 @@ class ProductivityPipelineTests(unittest.TestCase):
                 # Diagnostics accordion is present on Privacy page and collapsed by default.
                 self.assertFalse(window._diag_accordion._expanded)
                 self.assertIn("insufficient_memory", window._ai_inference_status.text())
-                self.assertIn("PID 4242", window._diag_ocr_worker.text()) if monitoring.is_enabled else self.assertIn(
-                    "stopped", window._diag_ocr_worker.text()
-                )
+                if monitoring.is_enabled:
+                    self.assertIn("PID 4242", window._diag_ocr_worker.text())
+                else:
+                    self.assertIn("stopped", window._diag_ocr_worker.text())
 
                 # Switch to Activity page and emit observation_saved + classification_completed.
                 window._sidebar.setCurrentRow(1)
@@ -495,7 +535,10 @@ class ProductivityPipelineTests(unittest.TestCase):
                 with patch.object(window._data, "timeline", side_effect=spy):
                     monitoring.is_enabled = True
                     monitoring.status_changed.emit(monitoring.health_snapshot())
-                    monitoring.observation_saved.emit(1, _obs(datetime(2026, 12, 20, 9, 0, tzinfo=tz)))
+                    monitoring.observation_saved.emit(
+                        1,
+                        _obs(datetime(2026, 12, 20, 9, 0, tzinfo=tz)),
+                    )
                     intelligence.classification_completed.emit(1, object())
                     time.sleep(0.55)
                     self.assertTrue(
@@ -596,11 +639,11 @@ class ProductivityPipelineTests(unittest.TestCase):
     def test_end_to_end_monitoring_to_dashboard_workflow(self) -> None:
         import numpy as np
 
-        from paws_ai.monitoring.privacy.exclusions import ExclusionPolicy
         from paws_ai.monitoring.models import CapturedFrame, WindowContext
         from paws_ai.monitoring.ocr.processor import OCRProcessor
         from paws_ai.monitoring.ocr.worker import SubprocessOCRRecognizer
         from paws_ai.monitoring.pipeline import ActivityPipeline
+        from paws_ai.monitoring.privacy.exclusions import ExclusionPolicy
         from paws_ai.monitoring.scheduler import CaptureScheduler
         from paws_ai.monitoring.service import ActivityMonitoringController
         from tests.integration.test_ocr_worker import _counting_factory

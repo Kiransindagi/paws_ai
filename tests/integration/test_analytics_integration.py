@@ -16,10 +16,12 @@ from paws_ai.intelligence.analytics.engine import (
 )
 from paws_ai.intelligence.providers.ollama import LocalAIError
 from paws_ai.intelligence.settings import LocalAISettings
-from paws_ai.intelligence.summaries.builder import build_summary_with_optional_ai
-from paws_ai.intelligence.summaries.builder import build_daily_summary
-from paws_ai.storage.database import ActivityStore
+from paws_ai.intelligence.summaries.builder import (
+    build_daily_summary,
+    build_summary_with_optional_ai,
+)
 from paws_ai.monitoring.models import ActivityObservation
+from paws_ai.storage.database import ActivityStore
 from paws_ai.storage.retention import RetentionManager, SummaryGenerationError
 
 
@@ -285,9 +287,21 @@ class TestEmptyActivityHistory:
         for day_offset in range(3):
             day = today - timedelta(days=day_offset)
             if day_offset == 0:
-                obs = [_observation(dt=base - timedelta(days=day_offset), activity_category="coding", duration_seconds=3600)]
+                obs = [
+                    _observation(
+                        dt=base - timedelta(days=day_offset),
+                        activity_category="coding",
+                        duration_seconds=3600,
+                    )
+                ]
             else:
-                obs = [_observation(dt=base - timedelta(days=day_offset), activity_category="browsing", duration_seconds=3600)]
+                obs = [
+                    _observation(
+                        dt=base - timedelta(days=day_offset),
+                        activity_category="browsing",
+                        duration_seconds=3600,
+                    )
+                ]
             for o in obs:
                 store.add_observation(o)
             summary = build_daily_summary(day, obs, datetime.now(UTC))
@@ -879,7 +893,9 @@ class TestPipelineEndToEnd:
         # Verify observation was created without AI classification
         # AI classification is now handled by the intelligence layer
         assert result.observation is not None
-        assert result.observation.activity_category == "unclassified"  # Default, no AI classification in pipeline
+        assert (
+            result.observation.activity_category == "unclassified"
+        )  # Default, no AI classification in pipeline
         assert result.observation.application == "Code"
         assert result.observation.window_title == "main.py"
         assert result.observation.ocr_text == "def hello():"

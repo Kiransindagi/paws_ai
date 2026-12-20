@@ -2,6 +2,7 @@ import logging
 
 from PySide6.QtCore import QSettings
 
+from paws_ai.intelligence.providers.ollama import normalize_http_base_url
 from paws_ai.intelligence.settings import LocalAISettings
 
 logger = logging.getLogger(__name__)
@@ -50,11 +51,15 @@ class LocalAISettingsStore:
             self._KEYS["confidence_threshold"],
             defaults.confidence_threshold,
         )
-        try:
-            confidence_threshold = float(threshold)
-        except (TypeError, ValueError):
+        if isinstance(threshold, bool) or not isinstance(threshold, (int, float, str)):
             logger.warning("Ignoring invalid stored confidence threshold.")
             confidence_threshold = defaults.confidence_threshold
+        else:
+            try:
+                confidence_threshold = float(threshold)
+            except (TypeError, ValueError):
+                logger.warning("Ignoring invalid stored confidence threshold.")
+                confidence_threshold = defaults.confidence_threshold
         if not 0.5 <= confidence_threshold <= 0.95:
             logger.warning("Ignoring out-of-range stored confidence threshold.")
             confidence_threshold = defaults.confidence_threshold
@@ -116,21 +121,29 @@ class LocalAISettingsStore:
                 "cloud_consent_granted",
                 defaults.cloud_consent_granted,
             ),
-            ollama_base_url=self._read_non_empty_str(
-                "ollama_base_url",
-                defaults.ollama_base_url,
+            ollama_base_url=normalize_http_base_url(
+                self._read_non_empty_str(
+                    "ollama_base_url",
+                    defaults.ollama_base_url,
+                )
             ),
-            lmstudio_base_url=self._read_non_empty_str(
-                "lmstudio_base_url",
-                defaults.lmstudio_base_url,
+            lmstudio_base_url=normalize_http_base_url(
+                self._read_non_empty_str(
+                    "lmstudio_base_url",
+                    defaults.lmstudio_base_url,
+                )
             ),
-            llamacpp_base_url=self._read_non_empty_str(
-                "llamacpp_base_url",
-                defaults.llamacpp_base_url,
+            llamacpp_base_url=normalize_http_base_url(
+                self._read_non_empty_str(
+                    "llamacpp_base_url",
+                    defaults.llamacpp_base_url,
+                )
             ),
-            custom_base_url=self._read_non_empty_str(
-                "custom_base_url",
-                defaults.custom_base_url,
+            custom_base_url=normalize_http_base_url(
+                self._read_non_empty_str(
+                    "custom_base_url",
+                    defaults.custom_base_url,
+                )
             ),
             custom_local_execution=self._read_bool(
                 "custom_local_execution",
@@ -211,6 +224,9 @@ class LocalAISettingsStore:
         maximum: float,
     ) -> float:
         value = self._settings.value(self._KEYS[name], default)
+        if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+            logger.warning("Ignoring invalid stored setting %s.", name)
+            return default
         try:
             parsed = float(value)
         except (TypeError, ValueError):
@@ -244,6 +260,9 @@ class LocalAISettingsStore:
         maximum: int,
     ) -> int:
         value = self._settings.value(self._KEYS[name], default)
+        if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+            logger.warning("Ignoring invalid stored setting %s.", name)
+            return default
         try:
             parsed = int(value)
         except (TypeError, ValueError):

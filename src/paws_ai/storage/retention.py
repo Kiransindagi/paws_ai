@@ -72,7 +72,12 @@ class RetentionManager:
             candidates.append(database_deadline)
         return max(0.1, (min(candidates) - now).total_seconds())
 
-    def run(self, now: datetime) -> MaintenanceReport:
+    def run(
+        self,
+        now: datetime,
+        *,
+        stop_requested: Callable[[], bool] | None = None,
+    ) -> MaintenanceReport:
         if now.tzinfo is None or now.utcoffset() is None:
             raise ValueError("Retention timestamps must be timezone-aware.")
 
@@ -82,6 +87,8 @@ class RetentionManager:
         failures: list[date] = []
 
         for summary_date in self._store.pending_summary_dates(now):
+            if stop_requested is not None and stop_requested():
+                break
             if self._store.has_daily_summary(summary_date):
                 self._store.mark_summary_completed(summary_date, now)
                 continue
@@ -119,6 +126,14 @@ class RetentionManager:
                 failures.append(summary_date)
                 continue
             summaries_created += 1
+
+        if stop_requested is not None and stop_requested():
+            return MaintenanceReport(
+                summaries_created=summaries_created,
+                observations_deleted=0,
+                summaries_deleted=0,
+                memories_deleted=0,
+            )
 
         detail_rows_deleted = self._store.delete_expired_observations(
             now - self._detail_retention

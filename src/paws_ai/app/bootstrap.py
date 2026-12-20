@@ -89,7 +89,14 @@ def main() -> int:
     app.aboutToQuit.connect(pet.close)
 
     credential_store = default_credential_store()
-    ollama_provider = OllamaProvider(base_url=intelligence_preferences.ollama_base_url)
+    try:
+        ollama_provider = OllamaProvider(base_url=intelligence_preferences.ollama_base_url)
+    except ValueError as error:
+        logger.warning(
+            "Invalid stored Ollama base URL; falling back to default endpoint: %s",
+            error,
+        )
+        ollama_provider = OllamaProvider()
     provider_manager = build_provider_manager(
         intelligence_preferences,
         credential_store=credential_store,
@@ -115,6 +122,10 @@ def main() -> int:
         sensitive_terms=settings.sensitive_title_terms,
         excluded_processes=settings.excluded_processes,
     )
+    def _cancel_active_summary_requests() -> None:
+        provider_manager.cancel_current_request()
+        ollama_provider.cancel_current_request()
+
     monitoring = ActivityMonitoringController(
         monitoring_settings,
         summary_generator=build_summary_with_optional_ai(
@@ -126,6 +137,7 @@ def main() -> int:
             analytics_engine=analytics_engine,
             memory_service=memory_service,
         ),
+        cancel_active_work=_cancel_active_summary_requests,
     )
     monitoring.observation_saved.connect(intelligence.submit_observation)
     monitoring.monitoring_changed.connect(intelligence.set_monitoring_enabled)
@@ -154,7 +166,9 @@ def main() -> int:
         tray.set_movement_enabled(pet.movement_enabled)
 
     def show_local_ai_settings() -> None:
-        def _test_connection(candidate: LocalAISettings):
+        from paws_ai.intelligence.providers.registry import ProviderStatusReport
+
+        def _test_connection(candidate: LocalAISettings) -> ProviderStatusReport:
             temp_manager = build_provider_manager(
                 candidate,
                 credential_store=credential_store,
@@ -253,8 +267,8 @@ def main() -> int:
     monitoring.monitoring_changed.connect(tray.set_monitoring_enabled)
     monitoring.error_occurred.connect(tray.show_monitoring_error)
     intelligence.error_occurred.connect(tray.show_intelligence_error)
-    app.aboutToQuit.connect(monitoring.shutdown)
     app.aboutToQuit.connect(intelligence.shutdown)
+    app.aboutToQuit.connect(monitoring.shutdown)
     app.aboutToQuit.connect(memory_service.shutdown)
     monitoring.start_background()
     intelligence.start_background()

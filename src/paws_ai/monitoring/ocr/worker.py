@@ -628,7 +628,7 @@ class SubprocessOCRRecognizer:
                     with self._lock:
                         self._state = "busy"
                     continue
-                if outcome is not None:
+                if isinstance(outcome, tuple):
                     return outcome
                 continue
 
@@ -640,7 +640,7 @@ class SubprocessOCRRecognizer:
                     except (queue.Empty, EOFError, OSError, ValueError):
                         break
                     outcome = self._handle_worker_message(tail, request_id)
-                    if outcome not in (None, "ready"):
+                    if isinstance(outcome, tuple):
                         return outcome
 
                 with self._lock:

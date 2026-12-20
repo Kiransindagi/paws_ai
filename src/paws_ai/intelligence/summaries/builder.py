@@ -13,7 +13,7 @@ import json
 from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from paws_ai.core.taxonomy import normalize_stored_category
 
@@ -209,13 +209,13 @@ def validate_recommendations(response: Mapping[str, object]) -> dict[str, list[s
 
 
 def build_summary_with_optional_ai(
-    provider,
+    provider: Any,
     get_preferences: Callable[[], LocalAISettings],
     analytics_engine: AnalyticsEngine | None = None,
     *,
     fallback_to_local: bool = False,
     memory_service: SemanticMemoryService | None = None,
-):
+) -> Callable[[date, Sequence[ActivityObservation], datetime], DailySummary]:
     """Return a RetentionManager-compatible summary generator.
 
     ``get_preferences`` is read on every summary so changes made in the
@@ -406,7 +406,7 @@ def build_local_summary(
 
 
 def _generate_local_recommendations(
-    analytics,
+    analytics: DailyAnalytics,
     recommendations: dict[str, list[str]],
 ) -> None:
     """Generate heuristic recommendations from analytics."""

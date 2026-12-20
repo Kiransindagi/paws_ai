@@ -133,10 +133,7 @@ class OCRProcessor:
     ) -> OCRResult:
         cancellable = getattr(type(self._recognizer), "recognize_cancellable", None)
         if callable(cancellable):
-            lines, scores = self._recognizer.recognize_cancellable(
-                frame,
-                cancelled=cancelled,
-            )
+            lines, scores = cancellable(self._recognizer, frame, cancelled=cancelled)
         else:
             lines, scores = self._recognizer.recognize(frame)
         text = "\n".join(lines).strip()
@@ -155,12 +152,13 @@ class OCRProcessor:
     def start(self) -> None:
         starter = getattr(type(self._recognizer), "start", None)
         if callable(starter):
-            self._recognizer.start()
+            starter(self._recognizer)
 
     def health_snapshot(self) -> object | None:
         snapshot = getattr(type(self._recognizer), "health_snapshot", None)
         if callable(snapshot):
-            return self._recognizer.health_snapshot()
+            result: object = snapshot(self._recognizer)
+            return result
         return None
 
     def close(self) -> None:
