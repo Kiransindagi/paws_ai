@@ -57,11 +57,18 @@ class Settings:
     local_only_mode: bool = True
     cloud_consent_granted: bool = False
     ollama_base_url: str = "http://127.0.0.1:11434"
+    lmstudio_base_url: str = "http://127.0.0.1:1234/v1"
+    llamacpp_base_url: str = "http://127.0.0.1:8080/v1"
+    custom_ai_base_url: str = "http://127.0.0.1:8000/v1"
     ai_provider_from_env: bool = False
     ai_fallback_provider_from_env: bool = False
     ai_fallback_model_from_env: bool = False
     local_only_mode_from_env: bool = False
     cloud_consent_granted_from_env: bool = False
+    ollama_base_url_from_env: bool = False
+    lmstudio_base_url_from_env: bool = False
+    llamacpp_base_url_from_env: bool = False
+    custom_ai_base_url_from_env: bool = False
     activity_database_path: Path = field(
         default_factory=_default_activity_database_path
     )
@@ -113,11 +120,27 @@ class Settings:
                 os.getenv("PAWS_OLLAMA_BASE_URL", "http://127.0.0.1:11434").strip()
                 or "http://127.0.0.1:11434"
             ),
+            lmstudio_base_url=(
+                os.getenv("PAWS_LMSTUDIO_BASE_URL", "http://127.0.0.1:1234/v1").strip()
+                or "http://127.0.0.1:1234/v1"
+            ),
+            llamacpp_base_url=(
+                os.getenv("PAWS_LLAMACPP_BASE_URL", "http://127.0.0.1:8080/v1").strip()
+                or "http://127.0.0.1:8080/v1"
+            ),
+            custom_ai_base_url=(
+                os.getenv("PAWS_CUSTOM_AI_BASE_URL", "http://127.0.0.1:8000/v1").strip()
+                or "http://127.0.0.1:8000/v1"
+            ),
             ai_provider_from_env="PAWS_AI_PROVIDER" in os.environ,
             ai_fallback_provider_from_env="PAWS_AI_FALLBACK_PROVIDER" in os.environ,
             ai_fallback_model_from_env="PAWS_AI_FALLBACK_MODEL" in os.environ,
             local_only_mode_from_env="PAWS_LOCAL_ONLY" in os.environ,
             cloud_consent_granted_from_env="PAWS_CLOUD_CONSENT" in os.environ,
+            ollama_base_url_from_env="PAWS_OLLAMA_BASE_URL" in os.environ,
+            lmstudio_base_url_from_env="PAWS_LMSTUDIO_BASE_URL" in os.environ,
+            llamacpp_base_url_from_env="PAWS_LLAMACPP_BASE_URL" in os.environ,
+            custom_ai_base_url_from_env="PAWS_CUSTOM_AI_BASE_URL" in os.environ,
             activity_database_path=Path(
                 os.getenv(
                     "PAWS_ACTIVITY_DATABASE",

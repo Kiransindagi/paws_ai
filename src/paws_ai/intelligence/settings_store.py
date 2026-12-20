@@ -22,6 +22,12 @@ class LocalAISettingsStore:
         "fallback_model_name": "intelligence/fallbackModelName",
         "local_only_mode": "intelligence/localOnlyMode",
         "cloud_consent_granted": "intelligence/cloudConsentGranted",
+        "ollama_base_url": "intelligence/ollamaBaseUrl",
+        "lmstudio_base_url": "intelligence/lmstudioBaseUrl",
+        "llamacpp_base_url": "intelligence/llamacppBaseUrl",
+        "custom_base_url": "intelligence/customBaseUrl",
+        "custom_local_execution": "intelligence/customLocalExecution",
+        "allow_local_to_cloud_fallback": "intelligence/allowLocalToCloudFallback",
     }
 
     def __init__(self, settings: QSettings | None = None) -> None:
@@ -106,6 +112,30 @@ class LocalAISettingsStore:
                 "cloud_consent_granted",
                 defaults.cloud_consent_granted,
             ),
+            ollama_base_url=self._read_non_empty_str(
+                "ollama_base_url",
+                defaults.ollama_base_url,
+            ),
+            lmstudio_base_url=self._read_non_empty_str(
+                "lmstudio_base_url",
+                defaults.lmstudio_base_url,
+            ),
+            llamacpp_base_url=self._read_non_empty_str(
+                "llamacpp_base_url",
+                defaults.llamacpp_base_url,
+            ),
+            custom_base_url=self._read_non_empty_str(
+                "custom_base_url",
+                defaults.custom_base_url,
+            ),
+            custom_local_execution=self._read_bool(
+                "custom_local_execution",
+                defaults.custom_local_execution,
+            ),
+            allow_local_to_cloud_fallback=self._read_bool(
+                "allow_local_to_cloud_fallback",
+                defaults.allow_local_to_cloud_fallback,
+            ),
         )
 
     def save(self, preferences: LocalAISettings) -> None:
@@ -125,6 +155,12 @@ class LocalAISettingsStore:
             "fallback_model_name": preferences.fallback_model_name.strip(),
             "local_only_mode": preferences.local_only_mode,
             "cloud_consent_granted": preferences.cloud_consent_granted,
+            "ollama_base_url": preferences.ollama_base_url.strip(),
+            "lmstudio_base_url": preferences.lmstudio_base_url.strip(),
+            "llamacpp_base_url": preferences.llamacpp_base_url.strip(),
+            "custom_base_url": preferences.custom_base_url.strip(),
+            "custom_local_execution": preferences.custom_local_execution,
+            "allow_local_to_cloud_fallback": preferences.allow_local_to_cloud_fallback,
         }
         for name, value in values.items():
             self._settings.setValue(self._KEYS[name], value)
@@ -134,6 +170,12 @@ class LocalAISettingsStore:
                 f"Could not persist local intelligence settings: "
                 f"{self._settings.status()}"
             )
+
+    def _read_non_empty_str(self, name: str, default: str) -> str:
+        value = self._settings.value(self._KEYS[name], default)
+        if not isinstance(value, str) or not value.strip():
+            return default
+        return value.strip()
 
     def _read_bool(self, name: str, default: bool) -> bool:
         value = self._settings.value(self._KEYS[name], default)

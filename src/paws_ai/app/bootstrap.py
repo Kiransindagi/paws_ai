@@ -16,8 +16,11 @@ from paws_ai.core.diagnostics import log_monitor_stage
 from paws_ai.dashboard.data import DashboardData
 from paws_ai.dashboard.window import DashboardWindow
 from paws_ai.intelligence.analytics.engine import AnalyticsEngine
-from paws_ai.intelligence.providers.manager import AIProviderManager
 from paws_ai.intelligence.providers.ollama import OllamaProvider
+from paws_ai.intelligence.providers.registry import (
+    build_provider_manager,
+    test_provider_connection,
+)
 from paws_ai.intelligence.service import ActivityIntelligenceController
 from paws_ai.intelligence.settings import LocalAISettings, resolve_local_ai_settings
 from paws_ai.intelligence.settings_dialog import LocalAISettingsDialog
@@ -85,11 +88,12 @@ def main() -> int:
     pet.show()
     app.aboutToQuit.connect(pet.close)
 
-    ollama_provider = OllamaProvider(base_url=settings.ollama_base_url)
-    provider_manager = AIProviderManager(
-        policy=intelligence_preferences.to_provider_policy(),
-        credential_store=default_credential_store(),
-        providers=(ollama_provider,),
+    credential_store = default_credential_store()
+    ollama_provider = OllamaProvider(base_url=intelligence_preferences.ollama_base_url)
+    provider_manager = build_provider_manager(
+        intelligence_preferences,
+        credential_store=credential_store,
+        ollama_provider=ollama_provider,
     )
     intelligence = ActivityIntelligenceController(
         settings.activity_database_path,
@@ -137,24 +141,41 @@ def main() -> int:
         tray.set_movement_enabled(pet.movement_enabled)
 
     def show_local_ai_settings() -> None:
+        def _test_connection(candidate: LocalAISettings):
+            temp_manager = build_provider_manager(
+                candidate,
+                credential_store=credential_store,
+            )
+            return test_provider_connection(
+                temp_manager,
+                candidate.provider_id,
+                model_name=candidate.model_name,
+            )
+
         dialog = LocalAISettingsDialog(
             intelligence_settings_store.load(),
             intelligence.runtime_status,
             pet,
+            credential_store=credential_store,
+            connection_tester=_test_connection,
         )
         intelligence.runtime_status_changed.connect(dialog.update_runtime_status)
         intelligence.refresh_runtime()
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
+        cred_ok, cred_message = dialog.apply_credential_changes()
+        if not cred_ok:
+            QMessageBox.warning(pet, "AI provider settings", cred_message)
+            return
         updated_preferences: LocalAISettings = dialog.preferences()
         try:
             intelligence_settings_store.save(updated_preferences)
         except OSError:
-            logger.exception("Could not save local intelligence settings.")
+            logger.exception("Could not save AI provider settings.")
             QMessageBox.warning(
                 pet,
-                "Local AI settings",
-                "The local AI settings could not be saved. Check that the "
+                "AI provider settings",
+                "The AI provider settings could not be saved. Check that the "
                 "application settings file is writable.",
             )
             return

@@ -27,7 +27,11 @@ from paws_ai.intelligence.models import (
 from paws_ai.intelligence.providers.base import (
     AIProviderError,
     AIRequest,
+    AuthenticationError,
+    InsufficientResourceError,
     ModelInfo,
+    ModelNotFoundError,
+    PrivacyPolicyError,
     RequestCancelledError,
     is_ai_provider,
 )
@@ -39,6 +43,7 @@ from paws_ai.intelligence.providers.ollama import (
     LocalModel,
     RuntimeStatus,
 )
+from paws_ai.intelligence.providers.registry import register_builtin_providers
 from paws_ai.intelligence.providers.resources import (
     DEFAULT_SAFETY_RESERVE_BYTES,
     HardwareSnapshot,
@@ -221,6 +226,58 @@ class ActivityIntelligenceController(QObject):
                 provider_available=status.available,
             )
             return
+        active_provider_id = preferences.provider_id.strip().lower()
+        if self._provider_manager is not None and active_provider_id != "ollama":
+            try:
+                active_provider = self._provider_manager.validate_provider_access(
+                    active_provider_id
+                )
+            except PrivacyPolicyError as error:
+                self._set_inference_status(
+                    state="cloud_blocked",
+                    reason=str(error),
+                    model_name=preferences.model_name,
+                    provider_available=False,
+                    last_skip_reason="cloud_blocked",
+                )
+                return
+            except AuthenticationError as error:
+                self._set_inference_status(
+                    state="auth_failed",
+                    reason=str(error),
+                    model_name=preferences.model_name,
+                    provider_available=False,
+                    last_skip_reason="auth_failed",
+                )
+                return
+            except AIProviderError as error:
+                self._set_inference_status(
+                    state="unavailable",
+                    reason=str(error),
+                    model_name=preferences.model_name,
+                    provider_available=False,
+                    last_skip_reason="provider_unavailable",
+                )
+                return
+            if not status.available:
+                self._set_inference_status(
+                    state="unavailable",
+                    reason=status.error or f"Provider '{active_provider_id}' is not reachable.",
+                    model_name=preferences.model_name,
+                    provider_available=False,
+                )
+                return
+            if not active_provider.capabilities.local_execution:
+                self._set_inference_status(
+                    state="ready",
+                    reason=(
+                        f"Ready with cloud provider '{active_provider_id}' "
+                        f"({preferences.model_name})."
+                    ),
+                    model_name=preferences.model_name,
+                    provider_available=True,
+                )
+                return
         if not status.available:
             self._set_inference_status(
                 state="unavailable",
@@ -291,6 +348,8 @@ class ActivityIntelligenceController(QObject):
                 self._reset_context_requested.set()
         if not enabled:
             self._provider.cancel_current_request()
+            if self._provider_manager is not None:
+                self._provider_manager.cancel_current_request()
 
     def submit_observation(
         self,
@@ -320,12 +379,24 @@ class ActivityIntelligenceController(QObject):
         with self._preferences_lock:
             previous = self._preferences
             self._preferences = preferences
+            endpoints_changed = (
+                previous.ollama_base_url != preferences.ollama_base_url
+                or previous.lmstudio_base_url != preferences.lmstudio_base_url
+                or previous.llamacpp_base_url != preferences.llamacpp_base_url
+                or previous.custom_base_url != preferences.custom_base_url
+                or previous.custom_local_execution != preferences.custom_local_execution
+            )
             inference_settings_changed = (
                 previous.local_ai_enabled != preferences.local_ai_enabled
                 or previous.model_name != preferences.model_name
                 or previous.provider_id != preferences.provider_id
+                or previous.fallback_provider_id != preferences.fallback_provider_id
+                or previous.fallback_model_name != preferences.fallback_model_name
                 or previous.local_only_mode != preferences.local_only_mode
                 or previous.cloud_consent_granted != preferences.cloud_consent_granted
+                or previous.allow_local_to_cloud_fallback
+                != preferences.allow_local_to_cloud_fallback
+                or endpoints_changed
                 or previous.ocr_classification_enabled
                 != preferences.ocr_classification_enabled
                 or previous.confidence_threshold
@@ -335,6 +406,17 @@ class ActivityIntelligenceController(QObject):
                 self._inference_revision += 1
                 self._reset_context_requested.set()
         if self._provider_manager is not None:
+            if endpoints_changed:
+                register_builtin_providers(
+                    self._provider_manager,
+                    preferences,
+                    ollama_provider=(
+                        self._provider
+                        if previous.ollama_base_url == preferences.ollama_base_url
+                        and is_ai_provider(self._provider)
+                        else None
+                    ),
+                )
             self._provider_manager.update_policy(preferences.to_provider_policy())
         if inference_settings_changed:
             self._provider.cancel_current_request()
@@ -359,6 +441,8 @@ class ActivityIntelligenceController(QObject):
             self._discard_pending_observations()
             self._reset_context_requested.set()
         self._provider.cancel_current_request()
+        if self._provider_manager is not None:
+            self._provider_manager.cancel_current_request()
         if self._thread.ident is not None:
             self._thread.join(timeout_seconds)
             if self._thread.is_alive():
@@ -415,29 +499,52 @@ class ActivityIntelligenceController(QObject):
                 self._queue.task_done()
 
     def _refresh_runtime_status(self) -> None:
+        preferences, _ = self._preferences_snapshot()
+        active_provider_id = preferences.provider_id.strip().lower()
         try:
-            status = self._provider.check_runtime()
-        except (LocalAIError, OSError, TypeError, ValueError) as error:
+            if self._provider_manager is not None and active_provider_id != "ollama":
+                health = self._provider_manager.check_health(active_provider_id)
+                status = RuntimeStatus(
+                    available=health.available,
+                    version=health.version,
+                    models=tuple(
+                        LocalModel(
+                            name=model.name,
+                            size_bytes=model.size_bytes or 0,
+                            digest=model.digest,
+                            modified_at=model.modified_at,
+                        )
+                        for model in health.models
+                    ),
+                    error=health.error,
+                )
+            else:
+                status = self._provider.check_runtime()
+        except (AIProviderError, LocalAIError, OSError, TypeError, ValueError) as error:
             logger.warning(
-                "Local Ollama runtime discovery failed (%s).",
+                "AI provider runtime discovery failed (%s).",
                 type(error).__name__,
             )
             status = RuntimeStatus(
                 available=False,
-                error=f"Local runtime discovery failed: {type(error).__name__}.",
+                error=f"Provider discovery failed: {type(error).__name__}.",
             )
         with self._status_lock:
             self._runtime_status = status
         self.runtime_status_changed.emit(status)
-        preferences, _ = self._preferences_snapshot()
         self._sync_inference_readiness(preferences, status)
         if status.available:
             logger.info(
-                "Local Ollama runtime available; discovered %d installed models.",
+                "AI provider '%s' available; discovered %d model(s).",
+                active_provider_id,
                 len(status.models),
             )
         else:
-            logger.info("Local Ollama runtime unavailable: %s", status.error)
+            logger.info(
+                "AI provider '%s' unavailable: %s",
+                active_provider_id,
+                status.error,
+            )
 
     def _process_observation(
         self,
@@ -583,41 +690,44 @@ class ActivityIntelligenceController(QObject):
             return fallback
 
         status = self.runtime_status
-        if not status.available:
-            self._skipped_count += 1
-            self._set_inference_status(
-                state="unavailable",
-                reason=status.error or "Local Ollama runtime is not reachable.",
-                model_name=preferences.model_name,
-                provider_available=False,
-                last_skip_reason="provider_unavailable",
+        active_provider_id = preferences.provider_id.strip().lower()
+        is_ollama = active_provider_id == "ollama"
+        if is_ollama:
+            if not status.available:
+                self._skipped_count += 1
+                self._set_inference_status(
+                    state="unavailable",
+                    reason=status.error or "Local Ollama runtime is not reachable.",
+                    model_name=preferences.model_name,
+                    provider_available=False,
+                    last_skip_reason="provider_unavailable",
+                )
+                return fallback
+            model = next(
+                (item for item in status.models if item.name == preferences.model_name),
+                None,
             )
-            return fallback
-        model = next(
-            (item for item in status.models if item.name == preferences.model_name),
-            None,
-        )
-        if model is None:
-            self._skipped_count += 1
-            installed = ", ".join(m.name for m in status.models) or "none"
-            logger.warning(
-                "Skipping local inference: model '%s' is not installed (installed: %s).",
-                preferences.model_name,
-                installed,
-            )
-            self._set_inference_status(
-                state="model_missing",
-                reason=(
-                    f"Model '{preferences.model_name}' is not installed "
-                    f"(installed: {installed})."
-                ),
-                model_name=preferences.model_name,
-                provider_available=True,
-                last_skip_reason="model_missing",
-            )
-            return fallback
-        if not self._has_memory_headroom(model):
-            return fallback
+            if model is None:
+                self._skipped_count += 1
+                installed = ", ".join(m.name for m in status.models) or "none"
+                logger.warning(
+                    "Skipping local inference: model '%s' is not installed (installed: %s).",
+                    preferences.model_name,
+                    installed,
+                )
+                self._set_inference_status(
+                    state="model_missing",
+                    reason=(
+                        f"Model '{preferences.model_name}' is not installed "
+                        f"(installed: {installed})."
+                    ),
+                    model_name=preferences.model_name,
+                    provider_available=True,
+                    last_skip_reason="model_missing",
+                )
+                return fallback
+            if not self._has_memory_headroom(model):
+                return fallback
 
         self._next_inference_at = (
             time.monotonic() + preferences.inference_interval_seconds
@@ -648,7 +758,7 @@ class ActivityIntelligenceController(QObject):
                         response_format="json",
                     ),
                     request_guard=request_guard,
-                    check_resources=False,
+                    check_resources=not is_ollama,
                 )
                 response_payload = ai_response.parsed_json or {}
                 latency_seconds = ai_response.latency_seconds
@@ -671,7 +781,7 @@ class ActivityIntelligenceController(QObject):
             self._set_inference_status(
                 state="active",
                 reason=(
-                    f"Classified via '{preferences.model_name}' "
+                    f"Classified via '{active_provider_id}/{preferences.model_name}' "
                     f"in {latency_seconds:.2f}s."
                 ),
                 model_name=preferences.model_name,
@@ -679,31 +789,64 @@ class ActivityIntelligenceController(QObject):
                 last_error="",
             )
             logger.info(
-                "Local activity classification completed in %.2f seconds.",
+                "AI activity classification completed via '%s' in %.2f seconds.",
+                active_provider_id,
                 latency_seconds,
             )
             return result
         except (InferenceCancelled, RequestCancelledError):
-            logger.info("Local activity inference was cancelled.")
+            logger.info("AI activity inference was cancelled.")
             return fallback
         except (InvalidClassification, AIProviderError, LocalAIError) as error:
-            self._failure_count += 1
+            if isinstance(error, PrivacyPolicyError):
+                state = "cloud_blocked"
+                self._skipped_count += 1
+                skip_reason: str | None = "cloud_blocked"
+            elif isinstance(error, AuthenticationError):
+                state = "auth_failed"
+                self._failure_count += 1
+                skip_reason = "auth_failed"
+            elif isinstance(error, InsufficientResourceError):
+                state = "insufficient_memory"
+                self._skipped_count += 1
+                skip_reason = "insufficient_memory"
+            elif isinstance(error, ModelNotFoundError):
+                state = "model_missing"
+                self._skipped_count += 1
+                skip_reason = "model_missing"
+            else:
+                state = "failed"
+                self._failure_count += 1
+                skip_reason = None
             self._set_inference_status(
-                state="failed",
+                state=state,
                 reason=(
-                    f"Inference failed ({type(error).__name__}); "
-                    "rule-based classification remains active."
+                    f"{error} Rule-based classification remains active."
+                    if isinstance(
+                        error,
+                        (
+                            PrivacyPolicyError,
+                            AuthenticationError,
+                            InsufficientResourceError,
+                            ModelNotFoundError,
+                        ),
+                    )
+                    else (
+                        f"Inference failed ({type(error).__name__}); "
+                        "rule-based classification remains active."
+                    )
                 ),
                 model_name=preferences.model_name,
                 provider_available=status.available,
+                last_skip_reason=skip_reason,
                 last_error=f"{type(error).__name__}: {error}",
             )
             logger.warning(
-                "Local activity inference failed (%s); retaining rule result.",
+                "AI activity inference failed (%s); retaining rule result.",
                 type(error).__name__,
             )
             self.error_occurred.emit(
-                "Local activity inference failed: "
+                "AI activity inference failed: "
                 f"{type(error).__name__}; rule-based classification remains active."
             )
             return fallback

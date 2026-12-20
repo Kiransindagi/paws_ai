@@ -305,3 +305,16 @@ Created architecture & planning deliverables:
 - Refactored `providers/ollama.py` (`OllamaProvider`, `LocalAIProvider` alias, configurable `host`/`port`/`base_url`, `/api/embed`, backwards-compatible `LocalAIError(AIProviderError)` hierarchy) and integrated non-secret config fields across `core/config.py`, `intelligence/settings.py`, `intelligence/settings_store.py`, `intelligence/settings_dialog.py`, `dashboard/window.py`, `intelligence/service.py`, `intelligence/summaries/builder.py`, `app/bootstrap.py`, and `.env.example`.
 - Validated: offline **`287 passed, 2 skipped, 0 failed`** (`17` subtests, `+23` new Part 3 tests), live Ollama **`9/9`** (`36.22 s`), JS **`5/5`** (`238 ms`), Ruff on all Part 3 files **`All checks passed!` (0 errors)**, startup/shutdown **`rc=0`**, live DB (`user_version=2`, `38` obs, `2` summaries) unchanged.
 - **Not yet implemented (deferred to Part 4):** OpenAI, Gemini, NVIDIA, LM Studio, llama.cpp adapters, dashboard redesign, semantic memory.
+
+
+---
+
+# PAWS AI — Day 2 / Part 4 Summary (Cloud & Local Provider Adapters)
+
+**Date:** 2026-12-20  
+**Status:** Complete. Full details in [docs/architecture/DAY2_PART4_PROVIDER_ADAPTERS_REPORT.md](../architecture/DAY2_PART4_PROVIDER_ADAPTERS_REPORT.md).
+
+- Checkpoint commit `01ef0d3` created cleanly for Part 3 (external deletion of `assets/monkey/monkey_idle.png` left unstaged).
+- Added `providers/openai_compat.py` (OpenAI, NVIDIA NIM, LM Studio, llama.cpp, custom OpenAI-compatible with graceful `response_format` fallback), `providers/gemini.py` (dedicated Gemini REST adapter using `x-goog-api-key` header), and `providers/registry.py` (`ProviderConfig`, `BUILTIN_PROVIDER_CONFIGS`, `build_provider_manager()`, `test_provider_connection()`).
+- Integrated settings/UI/pipeline across `core/config.py`, `intelligence/settings.py`, `intelligence/settings_store.py`, `intelligence/service.py`, `intelligence/settings_dialog.py`, `app/bootstrap.py`, and `.env.example` without dashboard redesign or weakening privacy gates.
+- Validated: provider core + adapter suite **`33/33 passed`**, live Ollama **`9/9`** (`40.56 s`), JS **`5/5`** (`232 ms`), Ruff on all Part 4 files **`All checks passed!`**, startup/shutdown **`rc=0`**, live DB unchanged (`user_version=2`, `38` obs, `2` summaries). Full offline run noted 1 external pre-existing failure (`PetWidgetTests::test_character_asset_has_transparent_background_and_opaque_subject`, missing `assets/monkey/monkey_idle.png`).

@@ -66,6 +66,20 @@ Zero source, test, config, or DB files modified. Completed architecture & planni
 
 ---
 
+## Day 2 / Part 4 Cloud & Local Provider Adapters Completed (2026-12-20)
+
+- **Git checkpoint committed:** `01ef0d3` (Day 2 Part 3 provider core preserved cleanly; external deletion of `assets/monkey/monkey_idle.png` intentionally left unstaged).
+- **Adapters implemented:**
+  - `src/paws_ai/intelligence/providers/openai_compat.py` — reusable stdlib `http.client` adapter covering **OpenAI**, **NVIDIA NIM**, **LM Studio**, **llama.cpp**, and **custom OpenAI-compatible** endpoints (with HTTP 400/422 `response_format` graceful degradation, fenced JSON fallback, usage extraction, and normalized errors).
+  - `src/paws_ai/intelligence/providers/gemini.py` — dedicated **Google Gemini** REST adapter (`x-goog-api-key` header auth, `responseMimeType`, `usageMetadata`, `/models`, `/embedContent` / `batchEmbedContents`).
+  - `src/paws_ai/intelligence/providers/registry.py` — `ProviderConfig`, `BUILTIN_PROVIDER_CONFIGS`, `build_provider_manager()`, `register_builtin_providers()`, `test_provider_connection()`.
+- **Settings & pipeline integration:** updated `core/config.py`, `intelligence/settings.py`, `intelligence/settings_store.py`, `intelligence/service.py`, `intelligence/settings_dialog.py` (provider selector, editable model, endpoint URL, password-masked API key input always empty on reopen, `Clear` button, `local_only_mode` + `cloud_consent` never mutated on switch, fallback controls, connection test), `app/bootstrap.py`, and `.env.example`.
+- **Validation:** provider core + adapter suite **`33/33 passed`**; live Ollama **`9/9`**; JS **`5/5`**; Ruff on all Part 4 files **`All checks passed!` (0 errors)**; startup/shutdown **`rc=0`**; live DB (`user_version=2`, `38` obs, `2` summaries) unchanged. Full offline suite showed 1 pre-existing external failure (`PetWidgetTests::test_character_asset_has_transparent_background_and_opaque_subject` due to externally deleted `assets/monkey/monkey_idle.png`).
+- **Not yet implemented (strict boundary):** semantic memory/embeddings storage, dashboard visual redesign, new DB schema, auto model download, auto cloud fallback.
+- See [docs/architecture/DAY2_PART4_PROVIDER_ADAPTERS_REPORT.md](docs/architecture/DAY2_PART4_PROVIDER_ADAPTERS_REPORT.md).
+
+---
+
 ## 2. Actual Architecture (As Built)
 
 Single Python 3.12 process (`python -m paws_ai` → `paws_ai/__main__.py` → `paws_ai.app.main`) with:

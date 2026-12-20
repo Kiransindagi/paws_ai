@@ -17,6 +17,12 @@ class LocalAISettings:
     fallback_model_name: str = ""
     local_only_mode: bool = True
     cloud_consent_granted: bool = False
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    lmstudio_base_url: str = "http://127.0.0.1:1234/v1"
+    llamacpp_base_url: str = "http://127.0.0.1:8080/v1"
+    custom_base_url: str = "http://127.0.0.1:8000/v1"
+    custom_local_execution: bool = True
+    allow_local_to_cloud_fallback: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.local_ai_enabled, bool):
@@ -29,6 +35,10 @@ class LocalAISettings:
             raise ValueError("local_only_mode must be a bool.")
         if not isinstance(self.cloud_consent_granted, bool):
             raise ValueError("cloud_consent_granted must be a bool.")
+        if not isinstance(self.custom_local_execution, bool):
+            raise ValueError("custom_local_execution must be a bool.")
+        if not isinstance(self.allow_local_to_cloud_fallback, bool):
+            raise ValueError("allow_local_to_cloud_fallback must be a bool.")
         if not self.model_name.strip():
             raise ValueError("model_name cannot be empty.")
         if not isinstance(self.provider_id, str) or not self.provider_id.strip():
@@ -40,6 +50,15 @@ class LocalAISettings:
             raise ValueError("fallback_provider_id must be None or a non-empty string.")
         if not isinstance(self.fallback_model_name, str):
             raise ValueError("fallback_model_name must be a string.")
+        for field_name in (
+            "ollama_base_url",
+            "lmstudio_base_url",
+            "llamacpp_base_url",
+            "custom_base_url",
+        ):
+            url = getattr(self, field_name)
+            if not isinstance(url, str) or not url.strip():
+                raise ValueError(f"{field_name} cannot be empty.")
         if type(self.inference_interval_seconds) is not int or not (
             15 <= self.inference_interval_seconds <= 600
         ):
@@ -65,7 +84,7 @@ class LocalAISettings:
                 else None
             ),
             fallback_model=self.fallback_model_name.strip(),
-            allow_local_to_cloud_fallback=False,
+            allow_local_to_cloud_fallback=self.allow_local_to_cloud_fallback,
         )
 
 
@@ -117,6 +136,26 @@ def resolve_local_ai_settings(config, saved: LocalAISettings) -> LocalAISettings
         if getattr(config, "cloud_consent_granted_from_env", False)
         else saved.cloud_consent_granted
     )
+    ollama_base_url = (
+        getattr(config, "ollama_base_url", saved.ollama_base_url).strip()
+        if getattr(config, "ollama_base_url_from_env", False)
+        else saved.ollama_base_url
+    )
+    lmstudio_base_url = (
+        getattr(config, "lmstudio_base_url", saved.lmstudio_base_url).strip()
+        if getattr(config, "lmstudio_base_url_from_env", False)
+        else saved.lmstudio_base_url
+    )
+    llamacpp_base_url = (
+        getattr(config, "llamacpp_base_url", saved.llamacpp_base_url).strip()
+        if getattr(config, "llamacpp_base_url_from_env", False)
+        else saved.llamacpp_base_url
+    )
+    custom_base_url = (
+        getattr(config, "custom_ai_base_url", saved.custom_base_url).strip()
+        if getattr(config, "custom_ai_base_url_from_env", False)
+        else saved.custom_base_url
+    )
     return replace(
         saved,
         local_ai_enabled=local_ai_enabled,
@@ -127,4 +166,8 @@ def resolve_local_ai_settings(config, saved: LocalAISettings) -> LocalAISettings
         fallback_model_name=fallback_model_name,
         local_only_mode=local_only_mode,
         cloud_consent_granted=cloud_consent_granted,
+        ollama_base_url=ollama_base_url or saved.ollama_base_url,
+        lmstudio_base_url=lmstudio_base_url or saved.lmstudio_base_url,
+        llamacpp_base_url=llamacpp_base_url or saved.llamacpp_base_url,
+        custom_base_url=custom_base_url or saved.custom_base_url,
     )
