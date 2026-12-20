@@ -21,6 +21,7 @@ from paws_ai.intelligence.classification.classifier import (
 from paws_ai.intelligence.models import (
     ActivityCategory,
     ActivityClassification,
+    ClassificationSource,
     ClassifiedObservation,
     InferenceStatus,
 )
@@ -44,6 +45,10 @@ from paws_ai.intelligence.providers.ollama import (
     RuntimeStatus,
 )
 from paws_ai.intelligence.providers.registry import register_builtin_providers
+from paws_ai.intelligence.providers.reliability import (
+    BANNER_AI_RESTORED,
+    BANNER_AI_UNAVAILABLE,
+)
 from paws_ai.intelligence.providers.resources import (
     DEFAULT_SAFETY_RESERVE_BYTES,
     HardwareSnapshot,
@@ -60,6 +65,7 @@ _MAX_QUEUE_SIZE = 32
 _CLASSIFICATION_CACHE_SECONDS = 600.0
 _MAX_CACHE_ENTRIES = 1_000
 _MODEL_MEMORY_RESERVE_BYTES = DEFAULT_SAFETY_RESERVE_BYTES
+_RECOVERY_CHECK_INTERVAL_SECONDS = 30.0
 
 
 class ActivityIntelligenceController(QObject):
@@ -141,6 +147,9 @@ class ActivityIntelligenceController(QObject):
         self._failure_count = 0
         self._success_count = 0
         self._last_classification_ms = 0.0
+        self._last_skip_was_transient = False
+        self._ever_had_provider_failure = False
+        self._next_recovery_check_at = 0.0
         self._thread = threading.Thread(
             target=self._run,
             name="PawsActivityIntelligence",
@@ -180,6 +189,10 @@ class ActivityIntelligenceController(QObject):
         last_error: str | None = None,
         available_memory_bytes: int | None = None,
         required_memory_bytes: int | None = None,
+        connection_state: str | None = None,
+        model_loaded: bool | None = None,
+        last_success_at: str | None = None,
+        banner_message: str | None = None,
     ) -> None:
         with self._status_lock:
             prev = self._inference_status
@@ -205,6 +218,14 @@ class ActivityIntelligenceController(QObject):
                 skipped_count=self._skipped_count,
                 failure_count=self._failure_count,
                 success_count=self._success_count,
+                connection_state=(
+                    prev.connection_state if connection_state is None else connection_state
+                ),
+                model_loaded=prev.model_loaded if model_loaded is None else model_loaded,
+                last_success_at=(
+                    prev.last_success_at if last_success_at is None else last_success_at
+                ),
+                banner_message=(prev.banner_message if banner_message is None else banner_message),
             )
             self._inference_status = updated
         self.inference_status_changed.emit(updated)
@@ -444,6 +465,7 @@ class ActivityIntelligenceController(QObject):
 
     def _run(self) -> None:
         self._refresh_runtime_status()
+        self._next_recovery_check_at = time.monotonic() + _RECOVERY_CHECK_INTERVAL_SECONDS
         next_prune_at = 0.0
         while not self._stop_requested.is_set():
             if self._reset_context_requested.is_set():
@@ -452,6 +474,14 @@ class ActivityIntelligenceController(QObject):
             if monotonic_now >= next_prune_at:
                 self._prune_transient_context()
                 next_prune_at = monotonic_now + 30.0
+            prefs_now, _ = self._preferences_snapshot()
+            if (
+                prefs_now.local_ai_enabled
+                and monotonic_now >= self._next_recovery_check_at
+                and self.inference_status.state in {"unavailable", "failed", "circuit_open"}
+            ):
+                self._next_recovery_check_at = monotonic_now + _RECOVERY_CHECK_INTERVAL_SECONDS
+                self._refresh_runtime_status()
             if self._refresh_requested.is_set():
                 self._refresh_requested.clear()
                 self._refresh_runtime_status()
@@ -515,6 +545,7 @@ class ActivityIntelligenceController(QObject):
             )
         with self._status_lock:
             self._runtime_status = status
+        self._next_recovery_check_at = time.monotonic() + _RECOVERY_CHECK_INTERVAL_SECONDS
         self.runtime_status_changed.emit(status)
         self._sync_inference_readiness(preferences, status)
         if status.available:
@@ -544,6 +575,7 @@ class ActivityIntelligenceController(QObject):
         )
         fingerprint = self._fingerprint(classification_observation)
         cached = self._get_cached(fingerprint)
+        self._last_skip_was_transient = False
         if cached is not None:
             result = cached
         else:
@@ -562,7 +594,9 @@ class ActivityIntelligenceController(QObject):
                     preferences,
                     inference_revision,
                 )
-            self._cache_result(fingerprint, result)
+            # Never poison the 10-minute cache with UNKNOWN caused by transient skip/failure.
+            if not self._last_skip_was_transient:
+                self._cache_result(fingerprint, result)
 
         current_preferences, current_revision = self._preferences_snapshot()
         if current_revision != inference_revision:
@@ -588,6 +622,12 @@ class ActivityIntelligenceController(QObject):
                 observation_id,
                 result.category.value,
                 result.confidence,
+                source=result.source.value,
+                reason=result.reason,
+                evidence=result.evidence,
+                secondary_category=result.secondary_category,
+                learning_mode=result.learning_mode,
+                topic=result.topic,
             )
         except (OSError, sqlite3.Error, ValueError) as error:
             logger.exception(
@@ -656,6 +696,7 @@ class ActivityIntelligenceController(QObject):
             return fallback
         if time.monotonic() < self._next_inference_at:
             self._skipped_count += 1
+            self._last_skip_was_transient = True
             self._set_inference_status(
                 state="rate_limited",
                 reason="Waiting for inference interval; rule result retained.",
@@ -671,12 +712,17 @@ class ActivityIntelligenceController(QObject):
         if is_ollama:
             if not status.available:
                 self._skipped_count += 1
+                self._last_skip_was_transient = True
+                self._ever_had_provider_failure = True
                 self._set_inference_status(
                     state="unavailable",
                     reason=status.error or "Local Ollama runtime is not reachable.",
                     model_name=preferences.model_name,
                     provider_available=False,
                     last_skip_reason="provider_unavailable",
+                    connection_state="disconnected",
+                    model_loaded=False,
+                    banner_message=BANNER_AI_UNAVAILABLE,
                 )
                 return fallback
             model = next(
@@ -745,13 +791,31 @@ class ActivityIntelligenceController(QObject):
                 )
                 response_payload = legacy_response.result
                 latency_seconds = legacy_response.latency_seconds
+            active_prov = (
+                self._provider_manager.get_provider(active_provider_id)
+                if self._provider_manager is not None
+                else None
+            )
+            model_source = (
+                ClassificationSource.CLOUD_MODEL
+                if active_prov is not None and not active_prov.capabilities.local_execution
+                else ClassificationSource.LOCAL_MODEL
+            )
             result = self._classifier.from_model_response(
                 response_payload,
                 observation,
                 confidence_threshold=preferences.confidence_threshold,
                 use_ocr=preferences.ocr_classification_enabled,
+                source=model_source,
             )
             self._success_count += 1
+            rel_state = (
+                self._provider_manager.reliability_state(active_provider_id)
+                if self._provider_manager is not None
+                else None
+            )
+            restored_banner = BANNER_AI_RESTORED if self._ever_had_provider_failure else ""
+            self._ever_had_provider_failure = False
             self._set_inference_status(
                 state="active",
                 reason=(
@@ -761,6 +825,10 @@ class ActivityIntelligenceController(QObject):
                 model_name=preferences.model_name,
                 provider_available=True,
                 last_error="",
+                connection_state="connected",
+                model_loaded=True,
+                last_success_at=(rel_state.last_success_at if rel_state is not None else ""),
+                banner_message=restored_banner,
             )
             logger.info(
                 "AI activity classification completed via '%s' in %.2f seconds.",
@@ -791,7 +859,19 @@ class ActivityIntelligenceController(QObject):
             else:
                 state = "failed"
                 self._failure_count += 1
+                self._last_skip_was_transient = True
+                self._ever_had_provider_failure = True
                 skip_reason = None
+            rel_state = (
+                self._provider_manager.reliability_state(active_provider_id)
+                if self._provider_manager is not None
+                else None
+            )
+            conn_state = (
+                rel_state.connection_state
+                if rel_state is not None and rel_state.connection_state != "unknown"
+                else ("degraded" if state == "failed" else None)
+            )
             self._set_inference_status(
                 state=state,
                 reason=(
@@ -814,6 +894,8 @@ class ActivityIntelligenceController(QObject):
                 provider_available=status.available,
                 last_skip_reason=skip_reason,
                 last_error=f"{type(error).__name__}: {error}",
+                connection_state=conn_state,
+                banner_message=(BANNER_AI_UNAVAILABLE if state == "failed" else None),
             )
             logger.warning(
                 "AI activity inference failed (%s); retaining rule result.",

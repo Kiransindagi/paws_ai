@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import threading
@@ -33,6 +34,12 @@ from paws_ai.intelligence.providers.base import (
     RequestCancelledError,
     RequestTimeoutError,
     is_ai_provider,
+)
+from paws_ai.intelligence.providers.reliability import (
+    RETRYABLE_ERRORS,
+    ProviderReliabilityTracker,
+    ProviderRuntimeState,
+    retry_with_backoff,
 )
 from paws_ai.intelligence.providers.resources import (
     HardwareSnapshot,
@@ -86,15 +93,33 @@ class AIProviderManager:
         credential_store: CredentialStore | None = None,
         hardware_probe: Callable[[], HardwareSnapshot] = detect_hardware,
         providers: Iterable[AIProvider] = (),
+        reliability: ProviderReliabilityTracker | None = None,
+        max_retries: int = 2,
+        retry_base_delay_seconds: float = 0.25,
     ) -> None:
         self._lock = threading.RLock()
         self._policy = policy or ProviderPolicy()
         self._credential_store = credential_store or default_credential_store()
         self._hardware_probe = hardware_probe
+        self._reliability = reliability or ProviderReliabilityTracker()
+        self._max_retries = max(0, max_retries)
+        self._retry_base_delay_seconds = max(0.0, retry_base_delay_seconds)
+        self._inflight: dict[str, threading.Event] = {}
+        self._inflight_results: dict[str, AIResponse | BaseException] = {}
         self._providers: dict[str, AIProvider] = {}
         self._cached_models: dict[str, tuple[ModelInfo, ...]] = {}
         for provider in providers:
             self.register(provider)
+
+    @property
+    def reliability(self) -> ProviderReliabilityTracker:
+        return self._reliability
+
+    def reliability_state(self, provider_id: str) -> ProviderRuntimeState:
+        return self._reliability.state(provider_id)
+
+    def all_reliability_states(self) -> dict[str, ProviderRuntimeState]:
+        return self._reliability.all_states()
 
     @property
     def policy(self) -> ProviderPolicy:
@@ -211,6 +236,12 @@ class AIProviderManager:
         if health.available and health.models:
             with self._lock:
                 self._cached_models[target_id] = health.models
+        self._reliability.record_health(
+            target_id,
+            connected=health.available,
+            model_available=bool(health.models),
+            error=health.error,
+        )
         return health
 
     def generate(
@@ -321,24 +352,86 @@ class AIProviderManager:
                     provider_id=target_id,
                 )
 
-        response = provider.generate(request, request_guard=request_guard)
-        if request.response_format == "json":
-            parsed = response.parsed_json
-            if parsed is None:
-                try:
-                    decoded = json.loads(response.text)
-                except (json.JSONDecodeError, TypeError) as error:
-                    raise InvalidResponseError(
-                        f"Provider '{target_id}' returned malformed JSON.",
-                        provider_id=target_id,
-                    ) from error
-                if not isinstance(decoded, dict):
-                    raise InvalidResponseError(
-                        f"Provider '{target_id}' JSON response must be an object.",
-                        provider_id=target_id,
-                    )
-                response = replace(response, parsed_json=decoded)
-        return response
+        allowed, breaker_reason = self._reliability.allow_request(target_id)
+        if not allowed:
+            raise ProviderUnavailableError(breaker_reason, provider_id=target_id)
+
+        dedup_key = hashlib.sha256(
+            "\0".join(
+                (target_id, request.model, request.system_prompt, request.user_prompt)
+            ).encode("utf-8")
+        ).hexdigest()
+        is_owner = False
+        wait_event: threading.Event | None = None
+        with self._lock:
+            existing = self._inflight.get(dedup_key)
+            if existing is not None:
+                wait_event = existing
+            else:
+                wait_event = threading.Event()
+                self._inflight[dedup_key] = wait_event
+                is_owner = True
+
+        if not is_owner:
+            wait_event.wait(timeout=max(1.0, request.timeout_seconds))
+            with self._lock:
+                outcome = self._inflight_results.get(dedup_key)
+            if isinstance(outcome, AIResponse):
+                return outcome
+            if isinstance(outcome, BaseException):
+                raise outcome
+            raise ProviderUnavailableError(
+                f"Duplicate request to '{target_id}' did not produce a result.",
+                provider_id=target_id,
+            )
+
+        def _invoke() -> AIResponse:
+            resp = provider.generate(request, request_guard=request_guard)
+            if request.response_format == "json":
+                parsed = resp.parsed_json
+                if parsed is None:
+                    try:
+                        decoded = json.loads(resp.text)
+                    except (json.JSONDecodeError, TypeError) as error:
+                        raise InvalidResponseError(
+                            f"Provider '{target_id}' returned malformed JSON.",
+                            provider_id=target_id,
+                        ) from error
+                    if not isinstance(decoded, dict):
+                        raise InvalidResponseError(
+                            f"Provider '{target_id}' JSON response must be an object.",
+                            provider_id=target_id,
+                        )
+                    resp = replace(resp, parsed_json=decoded)
+            return resp
+
+        try:
+            response = retry_with_backoff(
+                _invoke,
+                max_retries=self._max_retries,
+                base_delay_seconds=self._retry_base_delay_seconds,
+                cancel_check=(None if request_guard is None else lambda: not request_guard()),
+            )
+        except BaseException as error:
+            if isinstance(error, AIProviderError) and not isinstance(error, RequestCancelledError):
+                self._reliability.record_failure(
+                    target_id,
+                    reason=str(error),
+                    transient=isinstance(error, RETRYABLE_ERRORS),
+                    model_name=request.model,
+                )
+            with self._lock:
+                self._inflight_results[dedup_key] = error
+                self._inflight.pop(dedup_key, None)
+                wait_event.set()
+            raise
+        else:
+            self._reliability.record_success(target_id, model_name=request.model)
+            with self._lock:
+                self._inflight_results[dedup_key] = response
+                self._inflight.pop(dedup_key, None)
+                wait_event.set()
+            return response
 
     def _resolve_model_info(
         self,

@@ -12,6 +12,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from urllib.parse import urlparse
 
+from paws_ai.intelligence.classification.classifier import strip_thinking_blocks
 from paws_ai.intelligence.providers.base import (
     AIProviderError,
     AIRequest,
@@ -77,8 +78,15 @@ class OllamaTimeoutError(RequestTimeoutError, LocalAIError):
 class OllamaUnavailableError(ProviderUnavailableError, LocalAIError):
     """The Ollama HTTP endpoint could not be reached or returned an error status."""
 
-    def __init__(self, message: str, *, provider_id: str = "ollama") -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        provider_id: str = "ollama",
+        retryable: bool = True,
+    ) -> None:
         super().__init__(message, provider_id=provider_id)
+        self.retryable = retryable
 
 
 class OllamaModelNotFoundError(ModelNotFoundError, LocalAIError):
@@ -171,7 +179,7 @@ class OllamaProvider:
 
     def __init__(
         self,
-        availability_timeout_seconds: float = 2.0,
+        availability_timeout_seconds: float = 5.0,
         inference_timeout_seconds: float = 45.0,
         *,
         host: str | None = None,
@@ -259,24 +267,30 @@ class OllamaProvider:
         try:
             version_payload = self._request_json("GET", "/api/version", timeout=timeout)
             tags_payload = self._request_json("GET", "/api/tags", timeout=timeout)
-            ps_payload = self._request_json("GET", "/api/ps", timeout=timeout)
             version = version_payload.get("version")
             model_rows = tags_payload.get("models", [])
-            loaded_rows = ps_payload.get("models", [])
             if not isinstance(version, str) or not isinstance(model_rows, list):
                 raise OllamaInvalidResponseError("Ollama returned an invalid runtime inventory.")
-            if not isinstance(loaded_rows, list):
-                raise OllamaInvalidResponseError(
-                    "Ollama returned an invalid loaded-model inventory."
-                )
-            return RuntimeStatus(
-                available=True,
-                version=version,
-                models=tuple(self._parse_model(row) for row in model_rows),
-                loaded_models=tuple(self._parse_loaded_model(row) for row in loaded_rows),
-            )
+            parsed_models = tuple(self._parse_model(row) for row in model_rows)
         except LocalAIError as error:
             return RuntimeStatus(available=False, error=str(error))
+
+        # /api/ps is advisory (loaded-model status); never mark the server disconnected if it lags.
+        loaded_models: tuple[LoadedModel, ...] = ()
+        try:
+            ps_payload = self._request_json("GET", "/api/ps", timeout=timeout)
+            loaded_rows = ps_payload.get("models", [])
+            if isinstance(loaded_rows, list):
+                loaded_models = tuple(self._parse_loaded_model(row) for row in loaded_rows)
+        except LocalAIError:
+            logger.debug("Ollama /api/ps check failed; server remains reachable.")
+
+        return RuntimeStatus(
+            available=True,
+            version=version,
+            models=parsed_models,
+            loaded_models=loaded_models,
+        )
 
     def generate(
         self,
@@ -326,8 +340,9 @@ class OllamaProvider:
 
         parsed_json: dict[str, object] | None = None
         if request.response_format == "json":
+            cleaned = strip_thinking_blocks(content)
             try:
-                decoded = json.loads(content)
+                decoded = json.loads(cleaned)
             except json.JSONDecodeError as error:
                 raise OllamaInvalidResponseError("Ollama returned malformed JSON.") from error
             if not isinstance(decoded, dict):
@@ -445,7 +460,8 @@ class OllamaProvider:
                 )
             if response.status < 200 or response.status >= 300:
                 raise OllamaUnavailableError(
-                    f"Local Ollama request failed with HTTP {response.status}."
+                    f"Local Ollama request failed with HTTP {response.status}.",
+                    retryable=response.status >= 500,
                 )
             response_body = response.read(_RESPONSE_LIMIT_BYTES + 1)
             if len(response_body) > _RESPONSE_LIMIT_BYTES:

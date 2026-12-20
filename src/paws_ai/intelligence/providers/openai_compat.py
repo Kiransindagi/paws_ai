@@ -16,6 +16,7 @@ import time
 from collections.abc import Callable, Mapping
 from urllib.parse import urlparse
 
+from paws_ai.intelligence.classification.classifier import strip_thinking_blocks
 from paws_ai.intelligence.providers.base import (
     AIProviderError,
     AIRequest,
@@ -94,22 +95,30 @@ def _parse_retry_after(header_value: str | None) -> float | None:
 
 
 def _extract_json_object(raw_text: str, *, provider_id: str) -> dict[str, object]:
-    try:
-        decoded = json.loads(raw_text)
-    except json.JSONDecodeError:
-        match = _FENCE_RE.match(raw_text)
-        if not match:
-            raise InvalidResponseError(
-                f"Provider '{provider_id}' returned malformed JSON.",
-                provider_id=provider_id,
-            ) from None
+    cleaned = strip_thinking_blocks(raw_text)
+    candidates = [cleaned]
+    match = _FENCE_RE.match(cleaned)
+    if match:
+        candidates.insert(0, match.group(1).strip())
+    first_brace = cleaned.find("{")
+    last_brace = cleaned.rfind("}")
+    if first_brace >= 0 and last_brace > first_brace:
+        candidates.append(cleaned[first_brace : last_brace + 1])
+
+    decoded: object = None
+    parsed = False
+    for candidate in candidates:
         try:
-            decoded = json.loads(match.group(1))
-        except json.JSONDecodeError as error:
-            raise InvalidResponseError(
-                f"Provider '{provider_id}' returned malformed JSON.",
-                provider_id=provider_id,
-            ) from error
+            decoded = json.loads(candidate)
+            parsed = True
+            break
+        except json.JSONDecodeError:
+            continue
+    if not parsed:
+        raise InvalidResponseError(
+            f"Provider '{provider_id}' returned malformed JSON.",
+            provider_id=provider_id,
+        )
     if not isinstance(decoded, dict):
         raise InvalidResponseError(
             f"Provider '{provider_id}' JSON response must be an object.",
@@ -525,19 +534,27 @@ class OpenAICompatibleProvider:
             response = connection.getresponse()
             status = response.status
             if status in (401, 403):
+                hint = (
+                    " Check your API key and model permissions."
+                    if status == 403
+                    else " Verify your API key in Settings."
+                )
                 raise AuthenticationError(
-                    f"Authentication failed for provider '{self._provider_id}' (HTTP {status}).",
+                    f"Authentication failed for provider '{self._provider_id}' (HTTP {status})."
+                    + hint,
                     provider_id=self._provider_id,
                 )
             if status == 404:
                 raise ModelNotFoundError(
-                    f"Resource or model not found on '{self._provider_id}' (HTTP 404).",
+                    f"Resource or model not found on '{self._provider_id}' (HTTP 404). "
+                    "Verify the model identifier and endpoint URL.",
                     provider_id=self._provider_id,
                 )
             if status == 429:
                 retry_after = _parse_retry_after(response.getheader("Retry-After"))
                 raise RateLimitError(
-                    f"Rate limit exceeded for provider '{self._provider_id}' (HTTP 429).",
+                    f"Rate limit exceeded for provider '{self._provider_id}' (HTTP 429). "
+                    "Retrying shortly.",
                     provider_id=self._provider_id,
                     retry_after_seconds=retry_after,
                 )
