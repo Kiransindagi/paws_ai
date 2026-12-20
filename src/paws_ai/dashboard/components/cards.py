@@ -14,6 +14,101 @@ from PySide6.QtWidgets import (
 
 from paws_ai.dashboard.data import FocusSessionState, InsightBasis
 from paws_ai.dashboard.themes import LIGHT_THEME, ThemePalette
+from paws_ai.monitoring.browser.models import site_display_name
+
+_CATEGORY_BADGES: dict[str, str] = {
+    "coding": "CODING",
+    "debugging": "DEBUG",
+    "learning": "LEARNING",
+    "research": "RESEARCH",
+    "reading": "READING",
+    "writing": "WRITING",
+    "communication": "COMMS",
+    "meetings": "MEETINGS",
+    "social media": "SOCIAL",
+    "entertainment": "MEDIA",
+    "browsing": "BROWSING",
+    "administration": "ADMIN",
+    "design": "DESIGN",
+    "data analysis": "DATA",
+    "job search": "JOBS",
+    "idle": "IDLE",
+    "unknown": "UNKNOWN",
+}
+
+_APP_BADGES: dict[str, str] = {
+    "microsoft edge": "EDGE",
+    "google chrome": "CHROME",
+    "mozilla firefox": "FIREFOX",
+    "brave": "BRAVE",
+    "opera": "OPERA",
+    "vivaldi": "VIVALDI",
+    "visual studio code": "VS CODE",
+    "antigravity ide": "IDE",
+    "windows terminal": "TERMINAL",
+    "powershell": "SHELL",
+    "command prompt": "CMD",
+    "paws ai": "PAWS AI",
+    "file explorer": "FILES",
+}
+
+_BROWSER_APP_KEYS = frozenset(
+    {
+        "microsoft edge",
+        "google chrome",
+        "mozilla firefox",
+        "brave",
+        "arc",
+        "opera",
+        "vivaldi",
+        "chromium",
+        "msedge",
+        "chrome",
+        "firefox",
+    }
+)
+
+
+def _format_site_or_app(
+    app_name: str,
+    current_website: str,
+    current_activity: str,
+) -> tuple[str, str]:
+    """Return ``(badge, full_label)`` with proper spelling — never chopped mid-word."""
+    base_name = app_name.removesuffix(".exe").strip()
+    lower_name = base_name.casefold()
+
+    site_name = ""
+    if current_website:
+        site_name = site_display_name(current_website)
+    if not site_name and " — " in current_activity:
+        candidate = current_activity.split(" — ", 1)[0].strip()
+        if candidate and candidate.casefold() != lower_name:
+            site_name = candidate
+
+    if lower_name in _BROWSER_APP_KEYS and site_name:
+        return site_name.upper(), f"{site_name} ({base_name})"
+
+    if lower_name in _APP_BADGES:
+        return _APP_BADGES[lower_name], base_name
+
+    if "terminal" in lower_name:
+        return "TERMINAL", base_name
+
+    first_word = base_name.split()[0] if base_name.split() else "APP"
+    return (first_word.upper() if len(first_word) <= 12 else f"{first_word[:11].upper()}…"), (
+        base_name
+    )
+
+
+def _format_category_badge(category_label: str) -> str:
+    cleaned = (category_label or "").strip()
+    if not cleaned:
+        return "UNKNOWN"
+    mapped = _CATEGORY_BADGES.get(cleaned.casefold())
+    if mapped:
+        return mapped
+    return cleaned.upper() if len(cleaned) <= 12 else cleaned.split()[0].upper()
 
 
 def _fmt_duration(seconds: float) -> str:
@@ -252,16 +347,17 @@ class DarkFocusCard(QFrame):
             return
 
         app_name = state.active_application
-        base_name = app_name.removesuffix(".exe").strip()
-        short_app = (
-            "TERM" if "terminal" in base_name.lower() else base_name.split()[0][:8].upper() or "APP"
+        short_app, full_app = _format_site_or_app(
+            app_name,
+            state.current_website,
+            state.current_activity,
         )
-        short_cat = state.category_label.split()[0][:9].upper() if state.category_label else "CAT"
+        short_cat = _format_category_badge(state.category_label)
         self._state_badge.setText("Idle" if state.is_idle else "Live")
         self._app_code.setText(short_app)
-        self._app_full.setText(app_name[:28])
+        self._app_full.setText(full_app[:34])
         self._cat_code.setText(short_cat)
-        self._cat_full.setText(state.category_label[:24])
+        self._cat_full.setText(state.category_label[:28])
         self._dur_val.setText(_fmt_duration(state.session_seconds))
         self._switches_val.setText(str(state.context_switches))
         self._cont_val.setText(state.continuity_label)

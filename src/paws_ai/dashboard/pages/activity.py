@@ -25,6 +25,7 @@ from paws_ai.dashboard.components import (
 )
 from paws_ai.dashboard.data import AppUsageSummary, DaySnapshot, TimelineEntry
 from paws_ai.dashboard.themes import ThemePalette
+from paws_ai.monitoring.browser.models import site_display_name
 
 
 class ActivityPage(QScrollArea):
@@ -226,7 +227,9 @@ class ActivityPage(QScrollArea):
             for row, entry in enumerate(rich_timeline):
                 self.act_timeline.setItem(row, 0, QTableWidgetItem(entry.time_range_str))
                 display_app = entry.activity_label or (
-                    f"{entry.application} ({entry.domain})" if entry.domain else entry.application
+                    f"{site_display_name(entry.domain)} ({entry.application})"
+                    if entry.domain
+                    else entry.application
                 )
                 self.act_timeline.setItem(row, 1, QTableWidgetItem(display_app))
                 display_cat = (
@@ -260,7 +263,11 @@ class ActivityPage(QScrollArea):
 
         self.app_table.setRowCount(len(apps))
         for row, app in enumerate(apps):
-            self.app_table.setItem(row, 0, QTableWidgetItem(app.application))
+            app_label = app.application
+            if app.top_domains:
+                sites = ", ".join(site_display_name(d) for d in app.top_domains[:2])
+                app_label = f"{app.application} • {sites}"
+            self.app_table.setItem(row, 0, QTableWidgetItem(app_label))
             self.app_table.setItem(row, 1, QTableWidgetItem(category_label(app.dominant_category)))
             self.app_table.setItem(
                 row, 2, QTableWidgetItem(format_duration(app.productive_seconds))

@@ -436,6 +436,94 @@ class UsabilityFixTests(unittest.TestCase):
             ctrl._try_local_model(obs, fallback, ctrl._preferences, 0)
             self.assertEqual(called_models, ["qwen3:0.6b"])
 
+    def test_instagram_classification_and_clean_dashboard_badges(self) -> None:
+        from datetime import UTC, datetime
+
+        from paws_ai.dashboard.components.cards import DarkFocusCard
+        from paws_ai.dashboard.data import FocusSessionState
+        from paws_ai.intelligence.classification.context import classify_with_context
+        from paws_ai.intelligence.models import ActivityCategory
+        from paws_ai.monitoring.models import ActivityObservation
+
+        obs = ActivityObservation(
+            observed_at=datetime(2026, 12, 20, 12, 0, tzinfo=UTC),
+            application="Microsoft Edge",
+            process_name="msedge.exe",
+            window_title="Instagram — Personal - Microsoft Edge",
+            ocr_text=None,
+        )
+        result = classify_with_context(obs)
+        assert result is not None
+        self.assertEqual(result.category, ActivityCategory.SOCIAL_MEDIA)
+        self.assertEqual(result.domain, "instagram.com")
+        self.assertEqual(result.activity_label, "Instagram — Social media")
+
+        card = DarkFocusCard()
+        try:
+            card.set_state(
+                FocusSessionState(
+                    active_application="Microsoft Edge",
+                    category="social_media",
+                    category_label="Social Media",
+                    session_seconds=120.0,
+                    context_switches=1,
+                    continuity_label="Active",
+                    is_idle=False,
+                    has_data=True,
+                    current_website="instagram.com",
+                    current_activity="Instagram — Social media",
+                )
+            )
+            self.assertEqual(card._app_code.text(), "INSTAGRAM")
+            self.assertEqual(card._app_full.text(), "Instagram (Microsoft Edge)")
+            self.assertEqual(card._cat_code.text(), "SOCIAL")
+
+            card.set_state(
+                FocusSessionState(
+                    active_application="Microsoft Edge",
+                    category="communication",
+                    category_label="Communication",
+                    session_seconds=60.0,
+                    context_switches=0,
+                    continuity_label="Active",
+                    is_idle=False,
+                    has_data=True,
+                )
+            )
+            self.assertEqual(card._app_code.text(), "EDGE")
+            self.assertEqual(card._cat_code.text(), "COMMS")
+
+            card.set_state(
+                FocusSessionState(
+                    active_application="Antigravity IDE",
+                    category="administration",
+                    category_label="Administration",
+                    session_seconds=60.0,
+                    context_switches=0,
+                    continuity_label="Active",
+                    is_idle=False,
+                    has_data=True,
+                )
+            )
+            self.assertEqual(card._app_code.text(), "IDE")
+            self.assertEqual(card._cat_code.text(), "ADMIN")
+
+            card.set_state(
+                FocusSessionState(
+                    active_application="Microsoft Edge",
+                    category="entertainment",
+                    category_label="Entertainment",
+                    session_seconds=60.0,
+                    context_switches=0,
+                    continuity_label="Active",
+                    is_idle=False,
+                    has_data=True,
+                )
+            )
+            self.assertEqual(card._cat_code.text(), "MEDIA")
+        finally:
+            card.close()
+
 
 if __name__ == "__main__":
     unittest.main()

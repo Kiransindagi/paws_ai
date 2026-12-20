@@ -39,6 +39,7 @@ from paws_ai.dashboard.data import (
 from paws_ai.dashboard.goals import DailyGoal
 from paws_ai.dashboard.themes import LIGHT_THEME, ThemePalette
 from paws_ai.intelligence.learning import LearningReport
+from paws_ai.monitoring.browser.models import site_display_name
 
 
 def _cat_sum(categories: dict[str, float], *keys: str) -> float:
@@ -407,7 +408,11 @@ class OverviewPage(QScrollArea):
             row.setSpacing(8)
             name_col = QVBoxLayout()
             name_col.setSpacing(1)
-            title = QLabel(app.application[:22], row_widget)
+            display_title = app.application
+            if app.top_domains:
+                sites = ", ".join(site_display_name(d) for d in app.top_domains[:2])
+                display_title = f"{app.application} • {sites}"
+            title = QLabel(display_title[:38], row_widget)
             title.setObjectName("cardTitle")
             bucket = classify_productivity(app.dominant_category)
             sub = QLabel(

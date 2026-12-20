@@ -15,6 +15,7 @@ from paws_ai.intelligence.models import ActivityClassification, ClassificationSo
 from paws_ai.monitoring.browser.models import (
     clean_browser_window_title,
     infer_domain_from_title,
+    site_display_name,
 )
 from paws_ai.monitoring.capture.app_identity import BROWSER_PROCESSES
 from paws_ai.monitoring.models import ActivityObservation
@@ -407,6 +408,7 @@ _SOCIAL_PLATFORMS = (
     "tiktok",
     "facebook",
     "threads",
+    "pinterest",
     "snapchat",
 )
 _MEETING_CUES = (
@@ -611,11 +613,68 @@ def _detect_platform(title_lower: str, domain: str) -> str:
         return "linkedin"
     if "reddit" in title_lower or "reddit.com" in domain:
         return "reddit"
-    if "netflix" in title_lower or "twitch" in title_lower:
+    if any(
+        d in domain
+        for d in ("netflix.com", "twitch.tv", "spotify.com", "disneyplus.com", "primevideo.com")
+    ) or any(p in title_lower for p in ("netflix", "twitch", "spotify", "disney+", "prime video")):
         return "streaming"
-    if any(p in title_lower for p in _SOCIAL_PLATFORMS):
+    if any(
+        d in domain
+        for d in (
+            "instagram.com",
+            "facebook.com",
+            "x.com",
+            "twitter.com",
+            "tiktok.com",
+            "threads.net",
+            "pinterest.com",
+            "snapchat.com",
+        )
+    ) or any(p in title_lower for p in _SOCIAL_PLATFORMS):
         return "social"
     return ""
+
+
+def _resolve_site_name(signals: ObservationSignals, fallback: str) -> str:
+    if signals.domain:
+        named = site_display_name(signals.domain)
+        if named:
+            return named
+    inferred = infer_domain_from_title(signals.clean_title)
+    if inferred:
+        named = site_display_name(inferred)
+        if named:
+            return named
+    title_lower = signals.title_lower
+    for marker, label in (
+        ("instagram", "Instagram"),
+        ("facebook", "Facebook"),
+        ("tiktok", "TikTok"),
+        ("threads", "Threads"),
+        ("pinterest", "Pinterest"),
+        ("snapchat", "Snapchat"),
+        ("twitter", "X"),
+        ("x / twitter", "X"),
+        ("linkedin", "LinkedIn"),
+        ("reddit", "Reddit"),
+        ("netflix", "Netflix"),
+        ("twitch", "Twitch"),
+        ("spotify", "Spotify"),
+        ("disney+", "Disney+"),
+        ("prime video", "Prime Video"),
+        ("chatgpt", "ChatGPT"),
+        ("claude", "Claude"),
+        ("gemini", "Gemini"),
+        ("coursera", "Coursera"),
+        ("udemy", "Udemy"),
+        ("khan academy", "Khan Academy"),
+        ("freecodecamp", "freeCodeCamp"),
+        ("figma", "Figma"),
+        ("canva", "Canva"),
+    ):
+        if marker in title_lower:
+            return label
+    return fallback
 
 
 def _infer_topic(combined_lower: str) -> str:
@@ -760,6 +819,7 @@ def classify_with_context(
     # 2. Streaming platforms with explicit entertainment context
     if signals.platform == "streaming":
         if signals.has_meaningful_title or signals.has_ocr:
+            stream_name = _resolve_site_name(signals, "Streaming")
             return ActivityClassification(
                 category=ActivityCategory.ENTERTAINMENT,
                 confidence=0.84,
@@ -767,7 +827,7 @@ def classify_with_context(
                 evidence=(f"platform:{signals.platform}", f"source:{browser_src}"),
                 source=ClassificationSource.RULES,
                 domain=signals.domain,
-                activity_label="Streaming — Entertainment",
+                activity_label=f"{stream_name} — Entertainment",
             )
         return None
 
@@ -802,6 +862,7 @@ def classify_with_context(
     if signals.platform not in {"google_docs", "github"} and (
         signals.platform == "documentation" or _any_cue(combined, _DOCS_CUES)
     ):
+        doc_name = _resolve_site_name(signals, "Documentation")
         return ActivityClassification(
             category=ActivityCategory.READING,
             confidence=0.83,
@@ -811,10 +872,13 @@ def classify_with_context(
             secondary_category="documentation",
             learning_mode="research",
             topic=signals.topic or "Documentation",
+            domain=signals.domain,
+            activity_label=f"{doc_name} — Reading",
         )
 
     # 5. Structured online course platforms
     if signals.platform == "course_platform" and (signals.has_meaningful_title or signals.has_ocr):
+        course_name = _resolve_site_name(signals, "Online Course")
         return ActivityClassification(
             category=ActivityCategory.LEARNING,
             confidence=0.86,
@@ -824,6 +888,8 @@ def classify_with_context(
             secondary_category="course",
             learning_mode="passive",
             topic=signals.topic or "Online Course",
+            domain=signals.domain,
+            activity_label=f"{course_name} — Learning",
         )
 
     # 6. Job search (check before generic LinkedIn social classification)
@@ -838,6 +904,7 @@ def classify_with_context(
 
     # 7. AI-assisted learning / debugging / development
     if signals.app_role == "ai_assistant" or signals.platform in {"chatgpt", "claude", "gemini"}:
+        ai_name = _resolve_site_name(signals, app_short)
         if _any_cue(combined, _DEBUGGING_CUES):
             return ActivityClassification(
                 category=ActivityCategory.DEBUGGING,
@@ -848,6 +915,8 @@ def classify_with_context(
                 secondary_category="ai_assisted_development",
                 learning_mode="active",
                 topic=signals.topic or "Debugging",
+                domain=signals.domain,
+                activity_label=f"{ai_name} — Debugging",
             )
         if _any_cue(combined, _AI_LEARNING_CUES):
             return ActivityClassification(
@@ -859,6 +928,8 @@ def classify_with_context(
                 secondary_category="ai_assisted_learning",
                 learning_mode="active",
                 topic=signals.topic or "AI-Assisted Learning",
+                domain=signals.domain,
+                activity_label=f"{ai_name} — Learning",
             )
         return None  # Bare ChatGPT / generic title -> Stage C or Unknown
 
@@ -971,6 +1042,7 @@ def classify_with_context(
     if (signals.app_role == "design" or signals.platform == "figma") and (
         signals.has_meaningful_title or _any_cue(combined, _DESIGN_CUES)
     ):
+        design_name = _resolve_site_name(signals, app_short)
         return ActivityClassification(
             category=ActivityCategory.DESIGN,
             confidence=0.82,
@@ -978,6 +1050,8 @@ def classify_with_context(
             evidence=(f"source:{source_tag}", "cues:design"),
             source=ClassificationSource.RULES,
             topic=signals.topic or "UI / UX Design",
+            domain=signals.domain,
+            activity_label=f"{design_name} — Design",
         )
 
     # 12. Data analysis apps
@@ -1105,14 +1179,20 @@ def classify_with_context(
                 source=ClassificationSource.RULES,
                 learning_mode="research",
                 topic=signals.topic,
+                domain=signals.domain or "reddit.com",
+                activity_label="Reddit — Technical reading",
             )
         if signals.has_meaningful_title or signals.has_ocr:
+            site_name = _resolve_site_name(signals, "Social Media")
+            social_domain = signals.domain or infer_domain_from_title(signals.clean_title)
             return ActivityClassification(
                 category=ActivityCategory.SOCIAL_MEDIA,
                 confidence=0.78,
-                reason=f"Social media platform cues detected in {source_tag}.",
+                reason=f"{site_name} activity detected in {source_tag}.",
                 evidence=(f"platform:{signals.platform}", f"source:{source_tag}"),
                 source=ClassificationSource.RULES,
+                domain=social_domain,
+                activity_label=f"{site_name} — Social media",
             )
         return None
 
@@ -1146,10 +1226,13 @@ def classify_with_context(
             source=ClassificationSource.RULES,
             learning_mode="research",
             topic=signals.topic or "Reading",
+            domain=signals.domain or "wikipedia.org",
+            activity_label="Wikipedia — Reading",
         )
 
     # 19. General identifiable web browsing (below default 0.70 threshold so LLM can refine)
     if signals.app_role == "browser" and signals.has_meaningful_title:
+        site_name = site_display_name(signals.domain) if signals.domain else ""
         return ActivityClassification(
             category=ActivityCategory.BROWSING,
             confidence=0.62,
@@ -1158,7 +1241,7 @@ def classify_with_context(
             source=ClassificationSource.RULES,
             topic=signals.topic,
             domain=signals.domain,
-            activity_label=f"{signals.domain} — Browsing" if signals.domain else "",
+            activity_label=f"{site_name} — Browsing" if site_name else "",
         )
 
     return None

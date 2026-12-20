@@ -7,6 +7,7 @@ from paws_ai.monitoring.browser.models import (
     extract_domain_from_ocr_text,
     infer_domain_from_title,
     sanitize_url_and_domain,
+    site_display_name,
 )
 from paws_ai.monitoring.browser.uia import WindowsUIABrowserReader
 
@@ -18,4 +19,5 @@ __all__ = [
     "extract_domain_from_ocr_text",
     "infer_domain_from_title",
     "sanitize_url_and_domain",
+    "site_display_name",
 ]

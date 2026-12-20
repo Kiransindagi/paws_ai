@@ -13,6 +13,7 @@ from paws_ai.monitoring.browser.models import (
     extract_domain_from_ocr_text,
     infer_domain_from_title,
     sanitize_url_and_domain,
+    site_display_name,
 )
 from paws_ai.monitoring.browser.uia import WindowsUIABrowserReader
 
@@ -81,6 +82,12 @@ class BrowserModelsTests(unittest.TestCase):
             infer_domain_from_title("Transformer paper - Semantic Scholar"),
             "semanticscholar.org",
         )
+        self.assertEqual(infer_domain_from_title("Instagram"), "instagram.com")
+        self.assertEqual(site_display_name("instagram.com"), "Instagram")
+        self.assertEqual(site_display_name("youtube.com"), "YouTube")
+        self.assertEqual(site_display_name("github.com"), "GitHub")
+        self.assertEqual(site_display_name("x.com"), "X")
+        self.assertEqual(site_display_name("medium.com"), "Medium")
 
     def test_extract_domain_from_ocr_text(self) -> None:
         self.assertEqual(

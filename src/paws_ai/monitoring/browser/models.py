@@ -32,6 +32,14 @@ _URL_RE = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
 
 _KNOWN_OCR_DOMAINS: tuple[str, ...] = (
     "youtube.com",
+    "instagram.com",
+    "facebook.com",
+    "x.com",
+    "twitter.com",
+    "tiktok.com",
+    "threads.net",
+    "pinterest.com",
+    "snapchat.com",
     "github.com",
     "arxiv.org",
     "mail.google.com",
@@ -47,15 +55,22 @@ _KNOWN_OCR_DOMAINS: tuple[str, ...] = (
     "claude.ai",
     "netflix.com",
     "twitch.tv",
+    "open.spotify.com",
+    "spotify.com",
+    "disneyplus.com",
+    "primevideo.com",
     "reddit.com",
     "notion.so",
     "figma.com",
+    "canva.com",
     "linear.app",
     "jira.atlassian.com",
     "slack.com",
     "discord.com",
+    "web.whatsapp.com",
+    "web.telegram.org",
     "teams.microsoft.com",
-    "x.com",
+    "amazon.com",
     "linkedin.com",
 )
 
@@ -97,14 +112,27 @@ _SENSITIVE_PATH_MARKERS: tuple[str, ...] = (
 
 _TITLE_DOMAIN_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("youtube", "youtu.be"), "youtube.com"),
+    (("instagram",), "instagram.com"),
+    (("facebook",), "facebook.com"),
+    (("x / twitter", "twitter", "on x:"), "x.com"),
+    (("tiktok",), "tiktok.com"),
+    (("threads",), "threads.net"),
+    (("pinterest",), "pinterest.com"),
+    (("snapchat",), "snapchat.com"),
     (("gmail",), "mail.google.com"),
     (("outlook.live.com", "outlook on the web", "outlook web"), "outlook.live.com"),
+    (("whatsapp",), "web.whatsapp.com"),
+    (("discord",), "discord.com"),
+    (("slack",), "slack.com"),
+    (("telegram",), "web.telegram.org"),
     (("google docs",), "docs.google.com"),
     (("google scholar", "scholar.google"), "scholar.google.com"),
     (("semantic scholar", "semanticscholar.org"), "semanticscholar.org"),
     (("arxiv",), "arxiv.org"),
     (("github",), "github.com"),
     (("stackoverflow", "stack overflow"), "stackoverflow.com"),
+    (("leetcode",), "leetcode.com"),
+    (("kaggle",), "kaggle.com"),
     (("docs.python.org", "python documentation"), "docs.python.org"),
     (("mdn web docs", "developer.mozilla.org"), "developer.mozilla.org"),
     (("wikipedia",), "wikipedia.org"),
@@ -112,11 +140,17 @@ _TITLE_DOMAIN_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("claude",), "claude.ai"),
     (("gemini",), "gemini.google.com"),
     (("google meet", "meet.google.com"), "meet.google.com"),
+    (("notion",), "notion.so"),
     (("figma",), "figma.com"),
+    (("canva",), "canva.com"),
     (("linkedin",), "linkedin.com"),
     (("reddit",), "reddit.com"),
     (("netflix",), "netflix.com"),
+    (("disney+", "disney plus"), "disneyplus.com"),
+    (("prime video",), "primevideo.com"),
+    (("spotify",), "open.spotify.com"),
     (("twitch",), "twitch.tv"),
+    (("amazon",), "amazon.com"),
     (("coursera",), "coursera.org"),
     (("udemy",), "udemy.com"),
     (("freecodecamp",), "freecodecamp.org"),
@@ -125,6 +159,63 @@ _TITLE_DOMAIN_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("pubmed",), "pubmed.ncbi.nlm.nih.gov"),
     (("papers with code", "paperswithcode"), "paperswithcode.com"),
 )
+
+_SITE_DISPLAY_NAMES: dict[str, str] = {
+    "instagram.com": "Instagram",
+    "youtube.com": "YouTube",
+    "youtu.be": "YouTube",
+    "github.com": "GitHub",
+    "mail.google.com": "Gmail",
+    "docs.google.com": "Google Docs",
+    "x.com": "X",
+    "twitter.com": "X",
+    "facebook.com": "Facebook",
+    "reddit.com": "Reddit",
+    "linkedin.com": "LinkedIn",
+    "tiktok.com": "TikTok",
+    "threads.net": "Threads",
+    "pinterest.com": "Pinterest",
+    "snapchat.com": "Snapchat",
+    "netflix.com": "Netflix",
+    "twitch.tv": "Twitch",
+    "open.spotify.com": "Spotify",
+    "spotify.com": "Spotify",
+    "disneyplus.com": "Disney+",
+    "primevideo.com": "Prime Video",
+    "amazon.com": "Amazon",
+    "chatgpt.com": "ChatGPT",
+    "openai.com": "OpenAI",
+    "claude.ai": "Claude",
+    "gemini.google.com": "Gemini",
+    "arxiv.org": "arXiv",
+    "scholar.google.com": "Google Scholar",
+    "semanticscholar.org": "Semantic Scholar",
+    "openreview.net": "OpenReview",
+    "paperswithcode.com": "Papers with Code",
+    "pubmed.ncbi.nlm.nih.gov": "PubMed",
+    "stackoverflow.com": "Stack Overflow",
+    "wikipedia.org": "Wikipedia",
+    "figma.com": "Figma",
+    "canva.com": "Canva",
+    "notion.so": "Notion",
+    "coursera.org": "Coursera",
+    "udemy.com": "Udemy",
+    "khanacademy.org": "Khan Academy",
+    "freecodecamp.org": "freeCodeCamp",
+    "web.whatsapp.com": "WhatsApp",
+    "web.telegram.org": "Telegram",
+    "discord.com": "Discord",
+    "slack.com": "Slack",
+    "teams.microsoft.com": "Microsoft Teams",
+    "meet.google.com": "Google Meet",
+    "outlook.live.com": "Outlook Web",
+    "outlook.office.com": "Outlook Web",
+    "outlook.office365.com": "Outlook Web",
+    "docs.python.org": "Python Docs",
+    "developer.mozilla.org": "MDN Web Docs",
+    "leetcode.com": "LeetCode",
+    "kaggle.com": "Kaggle",
+}
 
 
 @dataclass(frozen=True)
@@ -269,6 +360,23 @@ def extract_domain_from_ocr_text(ocr_text: str | None) -> str:
             if host:
                 return host
     return ""
+
+
+def site_display_name(domain: str) -> str:
+    """Return a clean human-readable website name for ``domain`` (never a raw URL)."""
+    host = (domain or "").strip().casefold().removeprefix("www.").removesuffix(".")
+    if not host:
+        return ""
+    if host in _SITE_DISPLAY_NAMES:
+        return _SITE_DISPLAY_NAMES[host]
+    for pattern, label in _SITE_DISPLAY_NAMES.items():
+        if host.endswith(f".{pattern}"):
+            return label
+    parts = [p for p in host.split(".") if p and p not in {"www", "m", "web", "app"}]
+    if not parts:
+        return host.title()
+    root = parts[-2] if len(parts) >= 2 else parts[0]
+    return root.replace("-", " ").title()
 
 
 def domain_matches(domain: str, pattern: str) -> bool:
