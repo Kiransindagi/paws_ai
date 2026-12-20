@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/branding/paws-ai-logo.png" alt="PAWS AI Logo" width="140" />
+  <img src="assets/branding/paws-ai-logo.png" alt="PAWS AI Logo" width="180" />
 </p>
 
 <h1 align="center">PAWS AI</h1>
@@ -29,11 +29,11 @@
 
 ## Overview
 
-PAWS AI is a local-first Windows desktop companion that pairs an interactive 3D desktop pet with opt-in screen activity monitoring, privacy-filtered analytics, flexible AI providers, and an optional semantic memory system.
+PAWS AI is a local-first Windows desktop companion that pairs an interactive 3D desktop pet with real-time, context-aware activity intelligence, built-in browser and application detection, privacy-filtered analytics, flexible local and free-tier cloud AI providers, and an optional semantic memory system.
 
-Modern work is fragmented across editors, browsers, chats, and terminals. PAWS AI helps you see where your focus goes, spot distraction patterns, and turn real daily activity into grounded, actionable insights — **without turning your desktop into a surveillance tool or locking you into a cloud service**.
+Modern work is fragmented across editors, browsers, chats, and terminals. PAWS AI helps you see what you are actually doing — not just executable names like `msedge.exe` or `chrome.exe` — track learning and focus trends, and turn real daily activity into grounded, actionable insights **without turning your desktop into a surveillance tool or locking you into a paid cloud service**.
 
-Monitoring, AI inference, and semantic memory all start **off by default**. Rule-based classification and deterministic analytics work out of the box with no API key, no GPU, and no internet connection.
+Monitoring, AI inference, and semantic memory all start **off by default**. Layered rule-based classification and deterministic analytics work out of the box with no API key, no GPU, no browser extension, and no internet connection.
 
 ---
 
@@ -41,19 +41,21 @@ Monitoring, AI inference, and semantic memory all start **off by default**. Rule
 
 ### Implemented
 
-- **Interactive 3D Desktop Pet** — Frameless, translucent, always-on-top Three.js cat companion (`assets/pet/cat.glb`, CC0 1.0) with skeletal cross-fade animations, drag-to-move across monitors, personality settings, and global shortcuts.
-- **Opt-In Screen Activity Monitoring** — Win32 foreground window and idle detection, RAM-only MSS capture, OpenCV screen-change gating, and bounded-queue PaddleOCR inside an isolated Windows `spawn` subprocess so the GUI stays responsive.
-- **Privacy-Aware Filtering** — Pre-capture exclusions for lock screens, password managers, and sensitive window titles, plus regex suppression for passwords, OTPs, and credential/token formats.
-- **Productivity Classification & Deterministic Analytics** — Rule-first activity taxonomy with productive/neutral/unproductive breakdowns, work sessions, context-switch tracking, idle periods, and 7-day rolling trends. Never fabricates zero scores when no data exists.
-- **Local & Cloud AI Providers** — Provider-independent `AIProvider` interface supporting **Ollama**, **LM Studio**, **llama.cpp**, **OpenAI**, **NVIDIA NIM**, **Google Gemini**, and **custom OpenAI-compatible** endpoints, gated by local-only mode, explicit cloud consent, DPAPI credentials, and dynamic RAM/VRAM checks.
+- **Interactive 3D Desktop Pet** — Frameless, translucent, always-on-top Three.js cat companion (`assets/pet/cat.glb`, CC0 1.0) with skeletal cross-fade animations, drag-to-move across monitors, personality settings, global shortcuts, and Windows 11 DWM border/shadow suppression.
+- **Built-In Real-Time Application & Browser Context Detection** — No browser extension required. Resolves friendly Windows app identities (Microsoft Edge, Google Chrome, Visual Studio Code, Antigravity IDE, Windows Terminal, PAWS AI, etc.), extracts active website domains and page titles via Windows UI Automation with window-title and privacy-filtered OCR fallbacks, and handles missing titles, protected processes, and tab switches safely.
+- **Opt-In Screen Activity Monitoring** — Win32 foreground window and idle detection, RAM-only MSS capture, OpenCV screen-change gating, and bounded-queue PaddleOCR inside an isolated Windows `spawn` subprocess (with hidden-console suppression so no flashing terminal windows appear).
+- **Privacy-Aware Filtering** — Pre-capture exclusions for lock screens, password managers, user-excluded apps and domains, and sensitive window titles; default email-body OCR suppression for webmail (Gmail / Outlook Web); plus regex suppression for passwords, OTPs, and credential/token formats.
+- **4-Stage Context-Aware Classification & Learning Breakdown** — Combines deterministic app/domain rules (distinguishing e.g. YouTube learning vs. entertainment vs. job search, GitHub code review vs. docs vs. issues, Google Docs writing vs. reading, AI-assisted research/learning, research papers, maps, shopping, property search, and everyday tools), window-title/OCR context continuity, evidence-grounded LLM refinement (with small-model schema normalization and non-`unknown` fallback retention), and honest `unknown` only when evidence is genuinely empty or bare.
+- **Deterministic Analytics & Real-Time Data Flow** — SQLite-backed source of truth with productive/neutral/unproductive breakdowns, learning mode tracking (passive, active, applied, research), work sessions, context-switch tracking, idle periods, and 7-day rolling trends. Never fabricates data or zero scores when no observations exist.
+- **Local & Free-Tier Cloud AI Providers** — Provider-independent `AIProvider` interface supporting **Ollama** (with hybrid GPU+RAM offload and automatic fallback to the largest fitting installed model), **LM Studio**, **llama.cpp**, **Groq**, **OpenRouter**, **Google Gemini**, **NVIDIA NIM**, **OpenAI**, and **custom OpenAI-compatible** endpoints, with async **Test Connection** (including unsaved API key preview), DPAPI credential storage, local-only mode, and explicit cloud consent.
 - **Optional Semantic Memory** — Opt-in SQLite storage (`memory_embeddings`, compact `float32` BLOBs) for derived summaries and patterns with hybrid cosine + keyword + recency retrieval, automatic keyword fallback, near-duplicate suppression, and transactional retention/deletion.
-- **Context-Aware Insights** — Insights explicitly tagged by origin (`Measured`, `Deterministic`, `Memory`, or `AI`).
-- **Editorial Desktop Dashboard** — Six-page PySide6 dashboard (Overview, Activity, AI Insights, Memory, Pet Studio, Privacy) with Light & Dark themes, interactive calendar, daily goals, activity timeline (zero raw OCR text), responsive layouts (`1440×900`, `1280×800`, `1024×680`), and async `QThreadPool` data loading.
+- **Context-Aware Insights & Coaching** — Grounded daily summaries, learning consistency, focus suggestions, and insights explicitly tagged by origin (`Measured`, `Deterministic`, `Memory`, or `AI`).
+- **Editorial Desktop Dashboard** — PySide6 dashboard (Overview, Activity Timeline with classification reason/source/confidence inspector, Learning, AI Insights/Coach, Memory, Pet Studio, Privacy) with Light & Dark themes, interactive calendar, daily goals, zero raw OCR display, responsive layouts (`1440×900`, `1280×800`, `1024×680`), and async `QThreadPool` refreshes.
+- **Automatic Historical Backfill** — On startup, safely reclassifies stale rule-based `unknown` observations (never modifying idle, sensitive-suppressed, or empty-title rows) and updates legacy `.exe` application labels.
 
 ### Planned (Not Yet Implemented)
 
 - Faster CPU OCR model/ROI tuning to reduce warm frame processing latency.
-- Expanded rule-based classification coverage for generic terminals and scripts.
 - Optional SQLite encryption at rest.
 - Binary installer / signed Windows release bundle.
 
@@ -86,20 +88,22 @@ PAWS AI (src/paws_ai/)
    |     +-- Lifecycle, System Tray, Global Hotkeys
    |
    +-- Monitoring (monitoring/)
-   |     +-- Foreground & Idle Detection (Win32)
-   |     +-- Pre-Capture Privacy Exclusions
+   |     +-- Friendly App Identity, Foreground & Idle Detection (Win32)
+   |     +-- Built-In Browser Context Detection (UI Automation, Title & OCR Domain)
+   |     +-- Pre-Capture Privacy Exclusions (Apps, Domains, Titles, Webmail OCR)
    |     +-- RAM-Only Screen Capture (MSS) & Change Detection (OpenCV)
-   |     +-- Isolated OCR Subprocess (spawn, PaddleOCR, bounded queues)
+   |     +-- Isolated OCR Subprocess (spawn, PaddleOCR, hidden console, bounded queues)
    |
    +-- Intelligence (intelligence/)
-   |     +-- Rule-First Classification & Authoritative Taxonomy
-   |     +-- Deterministic Productivity Analytics
-   |     +-- Universal AI Provider Manager (Local + Cloud + DPAPI Credentials)
+   |     +-- 4-Stage Context-Aware Classifier & Authoritative Taxonomy
+   |     +-- Deterministic Analytics, Learning Tracker & AI Coach
+   |     +-- Universal AI Provider Manager (Local + Free/Cloud + DPAPI Credentials)
    |     +-- Context-Aware Daily Summaries
    |     +-- Optional Semantic Memory (NumPy + SQLite float32 BLOBs)
    |
    +-- Storage (storage/)
-   |     +-- SQLite WAL (Schema v3: observations, summaries, jobs, memory_embeddings)
+   |     +-- SQLite WAL (Schema v5: observations w/ domain & activity labels,
+   |         summaries, jobs, memory_embeddings)
    |
    +-- Dashboard (dashboard/)
    |     +-- Modular Light/Dark PySide6 UI + Async QThreadPool Workers
@@ -172,15 +176,19 @@ Configure providers inside **Dashboard → Settings** (or the tray menu). Every 
 | **LM Studio** | Local | `http://127.0.0.1:1234/v1` | Optional | Yes |
 | **llama.cpp** | Local | `http://127.0.0.1:8080/v1` | Optional | Yes |
 | **Custom OpenAI-Compatible** | Local or Cloud | `http://127.0.0.1:8000/v1` | Optional | Configurable |
-| **OpenAI** | Cloud | `https://api.openai.com/v1` | API key (DPAPI) | Yes |
+| **Groq** | Cloud (free tier) | `https://api.groq.com/openai/v1` | API key (DPAPI) | No |
+| **OpenRouter** | Cloud (free models) | `https://openrouter.ai/api/v1` | API key (DPAPI) | No |
+| **Google Gemini** | Cloud (free tier) | `https://generativelanguage.googleapis.com/v1beta` | API key (DPAPI) | Yes |
 | **NVIDIA NIM** | Cloud | `https://integrate.api.nvidia.com/v1` | API key (DPAPI) | Yes |
-| **Google Gemini** | Cloud | `https://generativelanguage.googleapis.com/v1beta` | API key (DPAPI) | Yes |
+| **OpenAI** | Cloud | `https://api.openai.com/v1` | API key (DPAPI) | Yes |
 
 ### Privacy & Fallback Policy
 
 - **`local_only_mode = True` by default:** blocks all cloud providers before any outbound request.
 - **`cloud_consent_granted = False` by default:** explicit consent is also required before using cloud APIs.
 - **No silent local-to-cloud fallback:** switching providers never silently relaxes privacy settings.
+- **Smart local memory management:** Ollama checks hybrid GPU+RAM capacity and automatically falls back to the largest fitting installed model when a larger model cannot fit in memory.
+- **Async Test Connection:** verify endpoints, credentials (including unsaved keys typed into the dialog), and model availability directly from Settings without freezing the UI.
 - **Secure keys:** API keys are stored in **Windows Credential Manager** (DPAPI), never in SQLite or `QSettings`, and never displayed back in the UI.
 - **No provider configured:** rule-based classification, deterministic analytics, and keyword-based memory fallback continue working normally.
 
@@ -192,7 +200,8 @@ See [docs/user-guide/ai-providers.md](docs/user-guide/ai-providers.md) for detai
 
 - **User-controlled:** Monitoring, AI inference, and semantic memory all default to **off**.
 - **RAM-only screenshots:** Never persisted to disk.
-- **Best-effort filtering:** Excludes lock screens, password managers, sensitive window titles, and credential/token patterns in OCR text. Filtering is best-effort and cannot guarantee detection of every sensitive application or secret.
+- **Best-effort filtering:** Excludes lock screens, password managers, user-excluded applications and domains, sensitive window titles, webmail OCR content (Gmail / Outlook Web by default), and credential/token patterns in OCR text. Filtering is best-effort and cannot guarantee detection of every sensitive application or secret.
+- **No browser extension required:** Built-in Windows UI Automation and title/OCR domain extraction avoid broad browser permissions, cookies, history, or form-value collection.
 - **Local storage:** SQLite database at `%LOCALAPPDATA%\PAWS AI\activity.sqlite3` (`WAL` mode). Detailed observations (including non-suppressed OCR text) expire after **24 hours** once summarized; daily summaries and opt-in semantic memories expire after **40 days**.
 - **No raw OCR in memory or dashboard:** Semantic memory stores only derived summaries and optional `float32` vectors, and excludes PII/credential patterns.
 - **Explicit deletion:** Confirmed controls for deleting a single day, a single memory, all semantic memories, or all local data.
