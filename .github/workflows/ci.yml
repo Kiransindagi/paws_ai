@@ -109,5 +109,6 @@ jobs:
         run: python -m build --wheel --sdist
       - name: Validate wheel
         run: |
-          pip install dist/*.whl
+          $wheel = (Get-ChildItem dist\*.whl | Select-Object -First 1).FullName
+          pip install $wheel
           python -c "import paws_ai; print('Import OK')"
