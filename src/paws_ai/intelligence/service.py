@@ -52,6 +52,7 @@ from paws_ai.intelligence.providers.reliability import (
 from paws_ai.intelligence.providers.resources import (
     DEFAULT_SAFETY_RESERVE_BYTES,
     HardwareSnapshot,
+    ModelSuitability,
     assess_local_model_suitability,
     available_system_memory_bytes,
     detect_hardware,
@@ -144,6 +145,7 @@ class ActivityIntelligenceController(QObject):
         ] = {}
         self._next_inference_at = 0.0
         self._memory_warning_reported = False
+        self._effective_ollama_model: str | None = None
         self._skipped_count = 0
         self._failure_count = 0
         self._success_count = 0
@@ -242,6 +244,29 @@ class ActivityIntelligenceController(QObject):
     def _is_model_loaded(self, model_name: str, status: RuntimeStatus) -> bool:
         return any(loaded.name == model_name for loaded in status.loaded_models)
 
+    def _select_fitting_ollama_model(
+        self,
+        preferred_name: str,
+        status: RuntimeStatus,
+        hardware: HardwareSnapshot,
+    ) -> tuple[LocalModel, ModelSuitability | None] | None:
+        candidates = sorted(
+            (m for m in status.models if m.name != preferred_name),
+            key=lambda m: m.size_bytes or 0,
+            reverse=True,
+        )
+        for candidate in candidates:
+            if self._is_model_loaded(candidate.name, status):
+                return candidate, None
+            suit = assess_local_model_suitability(
+                ModelInfo(name=candidate.name, size_bytes=candidate.size_bytes, local=True),
+                hardware,
+                safety_reserve_bytes=_MODEL_MEMORY_RESERVE_BYTES,
+            )
+            if suit.eligible:
+                return candidate, suit
+        return None
+
     def _sync_inference_readiness(
         self,
         preferences: LocalAISettings,
@@ -332,6 +357,7 @@ class ActivityIntelligenceController(QObject):
             )
             return
         if self._is_model_loaded(model.name, status):
+            self._effective_ollama_model = model.name
             self._set_inference_status(
                 state="ready",
                 reason=f"Ready — '{model.name}' is already loaded in Ollama.",
@@ -347,27 +373,34 @@ class ActivityIntelligenceController(QObject):
             safety_reserve_bytes=_MODEL_MEMORY_RESERVE_BYTES,
         )
         if not suitability.eligible:
-            reason = suitability.reason
-            smaller_fit = next(
-                (
-                    candidate.name
-                    for candidate in sorted(status.models, key=lambda m: m.size_bytes or 0)
-                    if candidate.name != model.name
-                    and assess_local_model_suitability(
-                        ModelInfo(name=candidate.name, size_bytes=candidate.size_bytes, local=True),
-                        hardware,
-                        safety_reserve_bytes=_MODEL_MEMORY_RESERVE_BYTES,
-                    ).eligible
-                ),
-                None,
-            )
-            if smaller_fit:
-                reason += f" Smaller installed model available: '{smaller_fit}'."
-            else:
-                reason += (
-                    " Tip: switch to a free cloud provider (Gemini, Groq, or OpenRouter) "
-                    "in AI provider settings."
+            fallback_match = self._select_fitting_ollama_model(model.name, status, hardware)
+            if fallback_match is not None:
+                fb_model, fb_suit = fallback_match
+                self._effective_ollama_model = fb_model.name
+                detail = fb_suit.reason if fb_suit is not None else "already loaded in Ollama"
+                self._set_inference_status(
+                    state="ready",
+                    reason=(
+                        f"Ready with '{fb_model.name}' (auto-selected because "
+                        f"'{model.name}' needs more free memory; {detail})"
+                    ),
+                    model_name=fb_model.name,
+                    provider_available=True,
+                    available_memory_bytes=(
+                        fb_suit.available_ram_bytes if fb_suit is not None else None
+                    ),
+                    required_memory_bytes=(
+                        fb_suit.required_ram_bytes if fb_suit is not None else None
+                    ),
+                    model_loaded=(True if fb_suit is None else None),
                 )
+                return
+            self._effective_ollama_model = None
+            reason = (
+                suitability.reason
+                + " Tip: switch to a free cloud provider (Gemini, Groq, or OpenRouter) "
+                "in AI provider settings."
+            )
             self._set_inference_status(
                 state="insufficient_memory",
                 reason=reason,
@@ -378,6 +411,7 @@ class ActivityIntelligenceController(QObject):
                 required_memory_bytes=suitability.required_ram_bytes,
             )
             return
+        self._effective_ollama_model = model.name
         self._set_inference_status(
             state="ready",
             reason=suitability.reason,
@@ -760,6 +794,7 @@ class ActivityIntelligenceController(QObject):
         status = self.runtime_status
         active_provider_id = preferences.provider_id.strip().lower()
         is_ollama = active_provider_id == "ollama"
+        effective_model_name = preferences.model_name
         if is_ollama:
             if not status.available:
                 self._skipped_count += 1
@@ -800,7 +835,18 @@ class ActivityIntelligenceController(QObject):
                 )
                 return fallback
             if not self._has_memory_headroom(model):
-                return fallback
+                alt = self._select_fitting_ollama_model(
+                    model.name,
+                    status,
+                    self._detect_local_hardware(),
+                )
+                if alt is None:
+                    return fallback
+                effective_model_name = alt[0].name
+                self._effective_ollama_model = effective_model_name
+                self._memory_warning_reported = False
+            else:
+                self._effective_ollama_model = model.name
 
         self._next_inference_at = time.monotonic() + preferences.inference_interval_seconds
         structured_input = self._classifier.model_input(
@@ -823,7 +869,7 @@ class ActivityIntelligenceController(QObject):
             if self._provider_manager is not None:
                 ai_response = self._provider_manager.generate(
                     AIRequest(
-                        model=preferences.model_name,
+                        model=effective_model_name,
                         system_prompt=system_prompt,
                         user_prompt=user_prompt,
                         response_format="json",
@@ -835,7 +881,7 @@ class ActivityIntelligenceController(QObject):
                 latency_seconds = ai_response.latency_seconds
             else:
                 legacy_response = self._provider.chat_json(
-                    preferences.model_name,
+                    effective_model_name,
                     system_prompt,
                     user_prompt,
                     request_guard=request_guard,
@@ -870,10 +916,10 @@ class ActivityIntelligenceController(QObject):
             self._set_inference_status(
                 state="active",
                 reason=(
-                    f"Classified via '{active_provider_id}/{preferences.model_name}' "
+                    f"Classified via '{active_provider_id}/{effective_model_name}' "
                     f"in {latency_seconds:.2f}s."
                 ),
-                model_name=preferences.model_name,
+                model_name=effective_model_name,
                 provider_available=True,
                 last_error="",
                 connection_state="connected",

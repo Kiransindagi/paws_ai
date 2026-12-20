@@ -532,11 +532,27 @@ def test_provider_connection(
             hw = hardware_probe() if hardware_probe is not None else manager._hardware_probe()
             suitability = assess_local_model_suitability(match, hw)
             if not suitability.eligible:
+                detail = suitability.reason
+                smaller = next(
+                    (
+                        item.name
+                        for item in sorted(
+                            health.models,
+                            key=lambda m: m.size_bytes or 0,
+                            reverse=True,
+                        )
+                        if item.name != match.name
+                        and assess_local_model_suitability(item, hw).eligible
+                    ),
+                    None,
+                )
+                if smaller:
+                    detail += f" Switch Model to '{smaller}' (fits on this device)."
                 return ProviderStatusReport(
                     provider_id=target_id,
                     status="insufficient_resources",
                     headline="Insufficient resources",
-                    detail=suitability.reason,
+                    detail=detail,
                     models=health.models,
                     latency_ms=health.latency_ms,
                 )

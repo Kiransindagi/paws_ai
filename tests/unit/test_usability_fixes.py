@@ -348,6 +348,94 @@ class UsabilityFixTests(unittest.TestCase):
                 pet.deleteLater()
                 self.app.processEvents()
 
+    def test_hybrid_gpu_ram_offload_assessment(self) -> None:
+        hw_fit = HardwareSnapshot(
+            total_ram_bytes=16 * 1024**3,
+            available_ram_bytes=int(3.0 * 1024**3),
+            gpu_available=True,
+            gpu_name="RTX 3050",
+            gpu_total_vram_bytes=4 * 1024**3,
+            gpu_free_vram_bytes=int(3.87 * 1024**3),
+        )
+        model_8b = ModelInfo(name="qwen3:8b", size_bytes=int(4.87 * 1024**3), local=True)
+        res_fit = assess_local_model_suitability(model_8b, hw_fit)
+        self.assertTrue(res_fit.eligible)
+        self.assertTrue(res_fit.using_gpu)
+        self.assertEqual(res_fit.reason_code, "ok_gpu_hybrid")
+
+        hw_tight = HardwareSnapshot(
+            total_ram_bytes=16 * 1024**3,
+            available_ram_bytes=int(1.4 * 1024**3),
+            gpu_available=True,
+            gpu_name="RTX 3050",
+            gpu_total_vram_bytes=4 * 1024**3,
+            gpu_free_vram_bytes=int(3.87 * 1024**3),
+        )
+        res_tight = assess_local_model_suitability(model_8b, hw_tight)
+        self.assertFalse(res_tight.eligible)
+        self.assertEqual(res_tight.reason_code, "insufficient_memory")
+        self.assertIn("free VRAM", res_tight.reason)
+
+    def test_ollama_auto_fallback_to_largest_fitting_model(self) -> None:
+        from datetime import UTC, datetime
+
+        from paws_ai.intelligence.models import ActivityCategory, ActivityClassification
+        from paws_ai.monitoring.models import ActivityObservation
+
+        called_models: list[str] = []
+
+        class _FakeOllama:
+            def cancel_current_request(self) -> None:
+                return None
+
+            def chat_json(self, model: str, *_args: object, **_kwargs: object) -> object:
+                called_models.append(model)
+                return SimpleNamespace(
+                    result={
+                        "category": "learning",
+                        "confidence": 0.9,
+                        "reason": "tutorial",
+                        "evidence": {"window_title": True, "ocr_text": False},
+                    },
+                    latency_seconds=0.1,
+                )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ctrl = ActivityIntelligenceController(
+                Path(tmp) / "activity.sqlite3",
+                LocalAISettings(local_ai_enabled=True, provider_id="ollama", model_name="qwen3:8b"),
+                provider=_FakeOllama(),  # type: ignore[arg-type]
+                memory_probe=lambda: int(1.8 * 1024**3),
+            )
+            status = RuntimeStatus(
+                available=True,
+                version="0.33.3",
+                models=(
+                    LocalModel(name="qwen3:8b", size_bytes=int(4.87 * 1024**3)),
+                    LocalModel(name="qwen3:0.6b", size_bytes=int(0.49 * 1024**3)),
+                ),
+            )
+            ctrl._runtime_status = status
+            ctrl._sync_inference_readiness(ctrl._preferences, status)
+            self.assertEqual(ctrl.inference_status.state, "ready")
+            self.assertEqual(ctrl.inference_status.model_name, "qwen3:0.6b")
+
+            obs = ActivityObservation(
+                observed_at=datetime(2026, 12, 20, 10, 0, tzinfo=UTC),
+                application="Microsoft Edge",
+                process_name="msedge.exe",
+                window_title="Unknown Tab",
+                ocr_text=None,
+            )
+            fallback = ActivityClassification(
+                category=ActivityCategory.UNKNOWN,
+                confidence=0.1,
+                source=SimpleNamespace(value="rules"),  # type: ignore[arg-type]
+                reason="insufficient",
+            )
+            ctrl._try_local_model(obs, fallback, ctrl._preferences, 0)
+            self.assertEqual(called_models, ["qwen3:0.6b"])
+
 
 if __name__ == "__main__":
     unittest.main()

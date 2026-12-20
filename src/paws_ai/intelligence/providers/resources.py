@@ -249,13 +249,14 @@ def assess_local_model_suitability(
     # the host still retains modest RAM headroom (weights + KV cache live on VRAM).
     required_vram = model.size_bytes + kv_bytes + DEFAULT_GPU_VRAM_RESERVE_BYTES
     gpu_host_ram_reserve = min(safety_reserve_bytes, 512 * _MIB_BYTES)
+    hybrid_required_ram: int | None = None
+    gpu_label = snapshot.gpu_name or "GPU"
     if (
         snapshot.gpu_available
         and snapshot.gpu_free_vram_bytes is not None
         and snapshot.gpu_free_vram_bytes >= required_vram
         and avail_ram >= gpu_host_ram_reserve
     ):
-        gpu_label = snapshot.gpu_name or "GPU"
         return ModelSuitability(
             eligible=True,
             reason_code="ok_gpu",
@@ -271,6 +272,32 @@ def assess_local_model_suitability(
             hardware=snapshot,
         )
 
+    # Hybrid GPU + CPU RAM offload (standard Ollama/llama.cpp behavior when a model
+    # exceeds free VRAM but fits across usable VRAM + free host RAM).
+    if (
+        snapshot.gpu_available
+        and snapshot.gpu_free_vram_bytes is not None
+        and snapshot.gpu_free_vram_bytes > DEFAULT_GPU_VRAM_RESERVE_BYTES
+    ):
+        usable_vram = snapshot.gpu_free_vram_bytes - DEFAULT_GPU_VRAM_RESERVE_BYTES
+        cpu_spill = max(0, model.size_bytes + kv_bytes - usable_vram)
+        hybrid_required_ram = cpu_spill + max(0, safety_reserve_bytes)
+        if avail_ram >= hybrid_required_ram:
+            return ModelSuitability(
+                eligible=True,
+                reason_code="ok_gpu_hybrid",
+                reason=(
+                    f"Ready with '{model.name}' using {gpu_label} + RAM hybrid offload "
+                    f"({_format_gib(snapshot.gpu_free_vram_bytes)} free VRAM, "
+                    f"{_format_gib(avail_ram)} free RAM)."
+                ),
+                required_ram_bytes=hybrid_required_ram,
+                estimated_kv_bytes=kv_bytes,
+                available_ram_bytes=avail_ram,
+                using_gpu=True,
+                hardware=snapshot,
+            )
+
     if avail_ram >= required_ram_bytes:
         return ModelSuitability(
             eligible=True,
@@ -280,6 +307,22 @@ def assess_local_model_suitability(
                 f"estimated requirement {_format_gib(required_ram_bytes)})."
             ),
             required_ram_bytes=required_ram_bytes,
+            estimated_kv_bytes=kv_bytes,
+            available_ram_bytes=avail_ram,
+            using_gpu=False,
+            hardware=snapshot,
+        )
+
+    if hybrid_required_ram is not None and snapshot.gpu_free_vram_bytes is not None:
+        return ModelSuitability(
+            eligible=False,
+            reason_code="insufficient_memory",
+            reason=(
+                f"Skipped: '{model.name}' requires {_format_gib(hybrid_required_ram)} free RAM "
+                f"(with {_format_gib(snapshot.gpu_free_vram_bytes)} free VRAM on {gpu_label}); "
+                f"{_format_gib(avail_ram)} free RAM available (rule-based fallback active)."
+            ),
+            required_ram_bytes=hybrid_required_ram,
             estimated_kv_bytes=kv_bytes,
             available_ram_bytes=avail_ram,
             using_gpu=False,
