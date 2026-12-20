@@ -132,6 +132,7 @@ class SnapshotWorker(QRunnable):
                     _snapshot_from_payload,
                 )
 
+                today_snapshot: DaySnapshot | None
                 if today_payload is not None:
                     today_snapshot = _snapshot_from_payload(
                         self._today,

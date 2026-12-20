@@ -22,6 +22,7 @@ from paws_ai.core.taxonomy import (
 from paws_ai.intelligence.analytics.engine import (
     AnalyticsEngine,
     DailyAnalytics,
+    RollingHistory,
     analytics_from_summary_payload,
 )
 from paws_ai.storage.database import ActivityStore
@@ -138,23 +139,34 @@ def _format_short_duration(seconds: float) -> str:
     return f"{hours}h {minutes:02d}m" if hours else f"{minutes}m"
 
 
+def _as_float(value: object, default: float = 0.0) -> float:
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return float(value)
+        except ValueError:
+            return default
+    return default
+
+
 def _snapshot_from_payload(
     day: date, payload: dict[str, object], analytics_engine: AnalyticsEngine | None = None
 ) -> DaySnapshot:
     del analytics_engine
-    recommendations = {
-        key: [str(item) for item in payload.get(key, [])]
-        if isinstance(payload.get(key), list)
-        else []
-        for key in _RECOMMENDATION_KEYS
-    }
+    recommendations: dict[str, list[str]] = {}
+    for key in _RECOMMENDATION_KEYS:
+        raw_list = payload.get(key)
+        recommendations[key] = (
+            [str(item) for item in raw_list] if isinstance(raw_list, list) else []
+        )
     model = payload.get("ai_summary_model")
     derived = analytics_from_summary_payload(day, payload)
 
     return DaySnapshot(
         summary_date=day,
-        active_seconds=float(payload.get("total_active_computer_usage_seconds", 0.0)),
-        idle_seconds=float(payload.get("total_idle_seconds", 0.0)),
+        active_seconds=_as_float(payload.get("total_active_computer_usage_seconds"), 0.0),
+        idle_seconds=_as_float(payload.get("total_idle_seconds"), 0.0),
         category_seconds=dict(derived.category_durations),
         ai_status=str(payload.get("ai_summary_status", "not_recorded")),
         recommendations=recommendations,
@@ -572,7 +584,7 @@ class DashboardData:
             database_path=self._store.path,
         )
 
-    def get_analytics_for_date(self, summary_date: date):
+    def get_analytics_for_date(self, summary_date: date) -> DailyAnalytics | None:
         """Get full analytics for a specific date."""
         return self._analytics_engine.get_analytics_for_date(summary_date)
 
@@ -589,7 +601,7 @@ class DashboardData:
         """Get daily productive ratio over recent days."""
         return self._analytics_engine.get_productivity_trend(today, days)
 
-    def get_rolling_history(self, end_date: date, days_back: int = 40):
+    def get_rolling_history(self, end_date: date, days_back: int = 40) -> RollingHistory:
         """Get rolling productivity history."""
         return self._analytics_engine.get_rolling_history(end_date, days_back)
 

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPaintEvent, QPen
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from paws_ai.dashboard.data import SevenDayPoint
@@ -32,6 +32,13 @@ def _format(seconds: float) -> str:
     hours, remainder = divmod(total, 3600)
     minutes = remainder // 60
     return f"{hours}h {minutes:02d}m" if hours else f"{minutes}m"
+
+
+def _format_compact(seconds: float) -> str:
+    total = int(max(0.0, seconds))
+    if total >= 3600:
+        return f"{total / 3600.0:.1f}h"
+    return f"{total // 60}m"
 
 
 class _ChartBase(QWidget):
@@ -71,7 +78,7 @@ class PillBarTrendChart(_ChartBase):
     def points(self) -> list[SevenDayPoint]:
         return list(self._points)
 
-    def paintEvent(self, _event) -> None:  # noqa: N802
+    def paintEvent(self, _event: QPaintEvent | None) -> None:  # noqa: N802
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         rect = QRectF(self.rect()).adjusted(8, 22, -8, -28)
@@ -140,12 +147,18 @@ class PillBarTrendChart(_ChartBase):
                     self._palette.text_primary if is_peak else self._palette.text_secondary
                 )
                 val_weight = QFont.Weight.Bold if is_peak else QFont.Weight.Normal
+                val_text = (
+                    _format_compact(pt.total_seconds)
+                    if slot < 44.0
+                    else _format(pt.total_seconds)
+                )
+                val_font_size = 7 if slot < 44.0 else 8
                 painter.setPen(QColor(val_color))
-                painter.setFont(QFont("Segoe UI", 8, val_weight))
+                painter.setFont(QFont("Segoe UI", val_font_size, val_weight))
                 painter.drawText(
                     QRectF(cx - slot / 2.0, bar_rect.top() - 18, slot, 16),
                     Qt.AlignmentFlag.AlignCenter,
-                    _format(pt.total_seconds),
+                    val_text,
                 )
 
             lbl_color = (
@@ -181,7 +194,7 @@ class CategoryBarChart(_ChartBase):
     def rows(self) -> list[tuple[str, float]]:
         return list(self._rows)
 
-    def paintEvent(self, _event) -> None:  # noqa: N802
+    def paintEvent(self, _event: QPaintEvent | None) -> None:  # noqa: N802
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         rect = QRectF(self.rect()).adjusted(8, 10, -8, -10)
@@ -295,7 +308,7 @@ class DailyUsageChart(_ChartBase):
     def days(self) -> list[tuple[str, float]]:
         return list(self._days)
 
-    def paintEvent(self, _event) -> None:  # noqa: N802
+    def paintEvent(self, _event: QPaintEvent | None) -> None:  # noqa: N802
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         rect = QRectF(self.rect()).adjusted(12, 22, -12, -28)
@@ -329,11 +342,13 @@ class DailyUsageChart(_ChartBase):
 
             painter.setPen(QColor(self._palette.text_secondary))
             day_weight = QFont.Weight.Bold if is_peak else QFont.Weight.Normal
-            painter.setFont(QFont("Segoe UI", 8, day_weight))
+            val_text = _format_compact(seconds) if slot < 44.0 else _format(seconds)
+            val_font_size = 7 if slot < 44.0 else 8
+            painter.setFont(QFont("Segoe UI", val_font_size, day_weight))
             painter.drawText(
                 QRectF(cx - slot / 2.0, bar_rect.top() - 18, slot, 16),
                 Qt.AlignmentFlag.AlignCenter,
-                _format(seconds),
+                val_text,
             )
             painter.setPen(QColor(self._palette.text_muted))
             painter.setFont(QFont("Segoe UI", 9))
@@ -366,7 +381,7 @@ class Sparkline(_ChartBase):
         self._values = list(values)
         self.update()
 
-    def paintEvent(self, _event) -> None:  # noqa: N802
+    def paintEvent(self, _event: QPaintEvent | None) -> None:  # noqa: N802
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         rect = QRectF(self.rect()).adjusted(2, 2, -2, -2)
@@ -386,5 +401,8 @@ class Sparkline(_ChartBase):
         pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         painter.setPen(pen)
         for idx in range(len(pts) - 1):
-            painter.drawLine(pts[idx][0], pts[idx][1], pts[idx + 1][0], pts[idx + 1][1])
+            painter.drawLine(
+                QPointF(pts[idx][0], pts[idx][1]),
+                QPointF(pts[idx + 1][0], pts[idx + 1][1]),
+            )
         painter.end()

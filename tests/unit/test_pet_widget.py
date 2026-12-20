@@ -4,9 +4,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from PySide6.QtCore import QPoint, QPointF, QRect, Qt, Signal
-from PySide6.QtGui import QGuiApplication, QImage, QMouseEvent
+from PySide6.QtGui import QGuiApplication, QMouseEvent
 from PySide6.QtWidgets import QApplication, QWidget
 
+from paws_ai.core.paths import pet_model_path
 from paws_ai.pet.behavior import PetBehavior
 from paws_ai.pet.events import PetEvent, PetEventType
 from paws_ai.pet.preferences import PetPreferences
@@ -58,9 +59,6 @@ class PetWidgetTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.application = QApplication.instance() or QApplication([])
-        # Assets are in the project root, not under tests/
-        project_root = Path(__file__).resolve().parents[2]
-        cls.asset_path = project_root / "assets" / "monkey" / "monkey_idle.png"
 
     def setUp(self) -> None:
         self.renderer_patch = patch(
@@ -78,13 +76,27 @@ class PetWidgetTests(unittest.TestCase):
         self.pet.deleteLater()
         self.application.processEvents()
 
-    def test_character_asset_has_transparent_background_and_opaque_subject(self) -> None:
-        image = QImage(str(self.asset_path))
+    def test_production_3d_pet_model_and_cc0_license_exist(self) -> None:
+        model_path = pet_model_path()
+        self.assertEqual(model_path.name, "cat.glb")
+        self.assertTrue(model_path.is_file())
+        self.assertGreater(model_path.stat().st_size, 10_000)
+        with model_path.open("rb") as handle:
+            self.assertEqual(handle.read(4), b"glTF")
 
-        self.assertFalse(image.isNull())
-        self.assertTrue(image.hasAlphaChannel())
-        self.assertEqual(image.pixelColor(0, 0).alpha(), 0)
-        self.assertEqual(image.pixelColor(420, 350).alpha(), 255)
+        license_path = model_path.parent / "LICENSE.txt"
+        self.assertTrue(license_path.is_file())
+        license_text = license_path.read_text(encoding="utf-8")
+        self.assertIn("CC0", license_text)
+
+    def test_pet_widget_uses_3d_renderer_without_legacy_2d_asset(self) -> None:
+        flags = self.pet.windowFlags()
+        self.assertTrue(bool(flags & Qt.WindowType.FramelessWindowHint))
+        self.assertTrue(bool(flags & Qt.WindowType.WindowStaysOnTopHint))
+        self.assertTrue(self.pet.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground))
+        self.assertEqual(self.pet._renderer.model_path, pet_model_path())
+        self.assertEqual(self.pet._renderer.model_path.suffix.lower(), ".glb")
+        self.assertNotIn("monkey_idle", str(self.pet._renderer.model_path))
 
     def test_widget_uses_the_copied_glb_and_renderer_fills_the_window(self) -> None:
         project_root = Path(__file__).resolve().parents[2]

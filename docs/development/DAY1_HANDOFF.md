@@ -332,3 +332,19 @@ Created architecture & planning deliverables:
 - Visually verified across 7 rendered screenshots (`1440×900` Light/Dark/Empty/Activity/Insights/Privacy + `1024×680` Compact) using real Windows `Segoe UI` fonts, fixing overflow, dark contrast, chart clipping, widget ghosting, compact label clipping, and Qt `&` escaping.
 - Validated: JS **`5/5`**, Ruff **`All checks passed!` (0 errors)**, MyPy `dashboard/` **`24` minor errors (down from `63+` in `window.py` alone)**, startup/shutdown **`rc=0`**, live DB unchanged (`user_version=2`, `38` obs, `2` summaries).
 - **Not yet implemented (strict boundary):** semantic memory, new AI providers, cloud telemetry, DB schema changes.
+
+
+---
+
+# PAWS AI — Day 2 / Part 6 Summary (Dashboard Stabilization & Engineering Quality)
+
+**Date:** 2026-12-20  
+**Status:** Complete — **0 failing tests**. Full details in [docs/architecture/DAY2_PART6_STABILIZATION_REPORT.md](../architecture/DAY2_PART6_STABILIZATION_REPORT.md).
+
+- Checkpoint commit `2ad0fb6` created cleanly for Part 5 (external `assets/monkey/monkey_idle.png` deletion resolved separately).
+- Replaced obsolete `monkey_idle.png` test in `tests/unit/test_pet_widget.py` with CC0 `assets/pet/cat.glb` + 3D `PetWidget` tests (**20/20 passed**). Zero production refs to legacy `assets/monkey/`; unverified asset NOT restored.
+- Cleared all **`24 → 0` MyPy errors** across `8` dashboard files (`23` clean files, zero `Any`, zero `type: ignore`).
+- Added responsive `< 960 px` viewport reflow on `OverviewPage`, non-truncating header pills, compact bar labels, unclipped calendar, balanced `ActivityPage` tables, and universal glyph badges (`●`/`○`, `+`/`−`); visually verified **9 screenshots** across `1440×900`, `1280×800`, and `1024×680`.
+- Added 5 stabilization integration tests in `tests/integration/test_dashboard_redesign.py` (**9/9 passed**).
+- Validated: full offline **`307 passed, 2 skipped, 0 failed`** (`17` subtests), dashboard **`38/38`**, analytics & store **`70/70`**, providers **`33/33`**, OCR & monitoring **`54/54`**, live Ollama **`9/9`**, JS **`5/5`**, Ruff **`All checks passed!`**, MyPy `dashboard/` **`0 errors`**, startup/shutdown **`rc=0`**, live DB unchanged (`user_version=2`, `38` obs, `2` summaries).
+- **Ready for review before semantic memory.**

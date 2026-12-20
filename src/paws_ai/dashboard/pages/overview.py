@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -51,26 +52,34 @@ class OverviewPage(QScrollArea):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self._palette: ThemePalette = LIGHT_THEME
+        self._is_compact: bool | None = None
 
         content = QWidget(self)
-        grid = QHBoxLayout(content)
-        grid.setContentsMargins(0, 2, 2, 8)
-        grid.setSpacing(12)
+        self._root_layout = QVBoxLayout(content)
+        self._root_layout.setContentsMargins(0, 2, 2, 8)
+        self._root_layout.setSpacing(12)
+
+        self._top_row = QHBoxLayout()
+        self._top_row.setContentsMargins(0, 0, 0, 0)
+        self._top_row.setSpacing(12)
+        self._root_layout.addLayout(self._top_row, 1)
 
         # ── Column 1 (Hero + Metric Tiles + Top Apps & Categories) ──
-        col1 = QVBoxLayout()
+        self._col1_widget = QWidget(content)
+        col1 = QVBoxLayout(self._col1_widget)
+        col1.setContentsMargins(0, 0, 0, 0)
         col1.setSpacing(12)
 
-        self.hero_card = HeroOverviewCard(content)
+        self.hero_card = HeroOverviewCard(self._col1_widget)
         self.hero_card.view_activity_requested.connect(lambda: self.navigate_requested.emit(1))
         col1.addWidget(self.hero_card)
 
         metric_row = QHBoxLayout()
         metric_row.setSpacing(8)
-        self.ov_active = MetricTile("Active", "No data yet", parent=content)
-        self.ov_productive = MetricTile("Productive", "No data yet", parent=content)
-        self.ov_summary = MetricTile("Summary", "None yet", parent=content)
-        self.ov_monitoring = MetricTile("Monitoring", "Off", parent=content)
+        self.ov_active = MetricTile("Active", "No data yet", parent=self._col1_widget)
+        self.ov_productive = MetricTile("Productive", "No data yet", parent=self._col1_widget)
+        self.ov_summary = MetricTile("Summary", "None yet", parent=self._col1_widget)
+        self.ov_monitoring = MetricTile("Monitoring", "Off", parent=self._col1_widget)
         metric_row.addWidget(self.ov_active, 1)
         metric_row.addWidget(self.ov_productive, 1)
         metric_row.addWidget(self.ov_summary, 1)
@@ -80,11 +89,11 @@ class OverviewPage(QScrollArea):
         lower_row = QHBoxLayout()
         lower_row.setSpacing(12)
 
-        see_apps_btn = QPushButton("See All", content)
+        see_apps_btn = QPushButton("See All", self._col1_widget)
         see_apps_btn.setObjectName("linkButton")
         see_apps_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         see_apps_btn.clicked.connect(lambda: self.navigate_requested.emit(1))
-        self._apps_card = SurfaceCard(content, padding=14)
+        self._apps_card = SurfaceCard(self._col1_widget, padding=14)
         self._apps_card.add_header(
             "Top Apps",
             "Observed usage",
@@ -97,7 +106,7 @@ class OverviewPage(QScrollArea):
         self._apps_card.body_layout.addWidget(self._apps_host)
         self._apps_card.body_layout.addStretch(1)
 
-        self._cats_card = SurfaceCard(content, padding=14)
+        self._cats_card = SurfaceCard(self._col1_widget, padding=14)
         self._cats_card.add_header("Categories", "By activity")
         self.category_chart = CategoryBarChart(self._cats_card, compact=True)
         self.category_chart.setMinimumHeight(140)
@@ -108,10 +117,12 @@ class OverviewPage(QScrollArea):
         col1.addLayout(lower_row, 1)
 
         # ── Column 2 (7-Day Trend + Dark Focus Card + Key Insights) ──
-        col2 = QVBoxLayout()
+        self._col2_widget = QWidget(content)
+        col2 = QVBoxLayout(self._col2_widget)
+        col2.setContentsMargins(0, 0, 0, 0)
         col2.setSpacing(12)
 
-        self._trend_card = SurfaceCard(content, padding=14)
+        self._trend_card = SurfaceCard(self._col2_widget, padding=14)
         self._trend_total = QLabel("—", self._trend_card)
         self._trend_total.setObjectName("trendTotal")
         self._trend_card.add_header(
@@ -130,14 +141,14 @@ class OverviewPage(QScrollArea):
         self._trend_card.body_layout.addWidget(self._trend_note)
         col2.addWidget(self._trend_card)
 
-        self.focus_card = DarkFocusCard(content)
+        self.focus_card = DarkFocusCard(self._col2_widget)
         col2.addWidget(self.focus_card)
 
-        see_insights_btn = QPushButton("See All", content)
+        see_insights_btn = QPushButton("See All", self._col2_widget)
         see_insights_btn.setObjectName("linkButton")
         see_insights_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         see_insights_btn.clicked.connect(lambda: self.navigate_requested.emit(2))
-        self._insights_card = SurfaceCard(content, padding=14)
+        self._insights_card = SurfaceCard(self._col2_widget, padding=14)
         self._insights_card.add_header(
             "Key Insights",
             "Measured & AI",
@@ -151,22 +162,69 @@ class OverviewPage(QScrollArea):
         self._insights_card.body_layout.addStretch(1)
         col2.addWidget(self._insights_card, 1)
 
-        # ── Column 3 (Calendar + Daily Goals) ──
-        col3 = QVBoxLayout()
-        col3.setSpacing(12)
+        # ── Column 3 (Calendar + Daily Goals) — reflows below on compact widths ──
+        self._col3_widget = QWidget(content)
+        self._col3_layout = QVBoxLayout(self._col3_widget)
+        self._col3_layout.setContentsMargins(0, 0, 0, 0)
+        self._col3_layout.setSpacing(12)
+
+        self._bottom_row_widget = QWidget(content)
+        self._bottom_row_layout = QHBoxLayout(self._bottom_row_widget)
+        self._bottom_row_layout.setContentsMargins(0, 0, 0, 0)
+        self._bottom_row_layout.setSpacing(12)
 
         self.calendar_card = MiniMonthCalendarCard(content)
         self.calendar_card.date_selected.connect(self.date_selected.emit)
-        col3.addWidget(self.calendar_card)
-
         self.goals_card = DailyGoalsCard(content)
-        col3.addWidget(self.goals_card, 1)
 
-        grid.addLayout(col1, 44)
-        grid.addLayout(col2, 31)
-        grid.addLayout(col3, 25)
+        self._top_row.addWidget(self._col1_widget, 44)
+        self._top_row.addWidget(self._col2_widget, 31)
+        self._top_row.addWidget(self._col3_widget, 25)
+        self._root_layout.addWidget(self._bottom_row_widget)
 
         self.setWidget(content)
+        self._apply_responsive_layout(1200)
+
+    @property
+    def is_compact_layout(self) -> bool:
+        return bool(self._is_compact)
+
+    def _apply_responsive_layout(self, viewport_width: int) -> None:
+        compact = viewport_width < 960
+        if compact == self._is_compact:
+            return
+        self._is_compact = compact
+
+        self._col3_layout.removeWidget(self.calendar_card)
+        self._col3_layout.removeWidget(self.goals_card)
+        self._bottom_row_layout.removeWidget(self.calendar_card)
+        self._bottom_row_layout.removeWidget(self.goals_card)
+
+        if compact:
+            self._col3_widget.hide()
+            self._top_row.setStretch(0, 56)
+            self._top_row.setStretch(1, 44)
+            self._top_row.setStretch(2, 0)
+            self._bottom_row_layout.addWidget(self.calendar_card, 48)
+            self._bottom_row_layout.addWidget(self.goals_card, 52)
+            self._bottom_row_widget.show()
+        else:
+            self._bottom_row_widget.hide()
+            self._col3_layout.addWidget(self.calendar_card)
+            self._col3_layout.addWidget(self.goals_card, 1)
+            self._col3_widget.show()
+            self._top_row.setStretch(0, 44)
+            self._top_row.setStretch(1, 31)
+            self._top_row.setStretch(2, 25)
+
+        self.calendar_card.show()
+        self.goals_card.show()
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        viewport = self.viewport()
+        if viewport is not None and viewport.width() > 0:
+            self._apply_responsive_layout(viewport.width())
 
     def apply_theme(self, palette: ThemePalette) -> None:
         self._palette = palette
@@ -231,6 +289,8 @@ class OverviewPage(QScrollArea):
     def _clear_layout(self, layout: QVBoxLayout) -> None:
         while layout.count():
             item = layout.takeAt(0)
+            if item is None:
+                continue
             widget = item.widget()
             if widget is not None:
                 widget.hide()

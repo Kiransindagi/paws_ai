@@ -106,6 +106,8 @@ class InsightsPage(QScrollArea):
     ) -> None:
         while self._grounded_layout.count():
             item = self._grounded_layout.takeAt(0)
+            if item is None:
+                continue
             widget = item.widget()
             if widget is not None:
                 widget.hide()

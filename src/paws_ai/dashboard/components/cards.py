@@ -304,6 +304,6 @@ class CollapsibleCard(SurfaceCard):
         self._sync_visibility()
 
     def _sync_visibility(self) -> None:
-        arrow = "▾" if self._expanded else "▸"
+        arrow = "−" if self._expanded else "+"
         self._toggle.setText(f"{arrow}  {self._title_text}")
         self._body.setVisible(self._expanded)

@@ -11,8 +11,9 @@ import os
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import date
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
+from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QMainWindow,
@@ -51,9 +52,34 @@ from paws_ai.pet.preferences_store import PetPreferencesStore
 from paws_ai.storage.retention_settings import RetentionSettings, RetentionSettingsStore
 
 if TYPE_CHECKING:
+    from paws_ai.intelligence.analytics.engine import DailyAnalytics
     from paws_ai.intelligence.settings_store import LocalAISettingsStore
 
 ConfirmFn = Callable[[str, str], bool]
+
+
+class _SignalLike(Protocol):
+    def connect(self, slot: Callable[..., object]) -> object: ...
+
+
+class _MonitoringLike(Protocol):
+    monitoring_changed: _SignalLike
+
+    @property
+    def is_enabled(self) -> bool: ...
+
+    def set_enabled(self, enabled: bool) -> None: ...
+
+
+class _IntelligenceLike(Protocol):
+    runtime_status_changed: _SignalLike
+
+    def update_preferences(self, preferences: object) -> None: ...
+
+
+class _PetLike(Protocol):
+    def isVisible(self) -> bool: ...  # noqa: N802
+    def setVisible(self, visible: bool) -> None: ...  # noqa: N802
 
 
 class DashboardWindow(QMainWindow):
@@ -64,9 +90,9 @@ class DashboardWindow(QMainWindow):
         data: DashboardData,
         *,
         today_provider: Callable[[], date] = date.today,
-        monitoring=None,
-        intelligence=None,
-        pet=None,
+        monitoring: _MonitoringLike | None = None,
+        intelligence: _IntelligenceLike | None = None,
+        pet: _PetLike | None = None,
         preferences_store: PetPreferencesStore | None = None,
         intelligence_store: LocalAISettingsStore | None = None,
         retention_store: RetentionSettingsStore | None = None,
@@ -103,7 +129,7 @@ class DashboardWindow(QMainWindow):
         self._confirm = confirm or self._default_confirm
 
         self._snapshot: DashboardSnapshot | None = None
-        self._latest_analytics: object | None = None
+        self._latest_analytics: DailyAnalytics | None = None
         self._latest_timeline: list[tuple[str, str, float, bool]] = []
         self._latest_rich_timeline: list[TimelineEntry] = []
         self._latest_apps: list[AppUsageSummary] = []
@@ -332,18 +358,20 @@ class DashboardWindow(QMainWindow):
         self._latest_monitored_dates = self._worker_manager.latest_monitored_dates
         self._render_all(day)
 
-    def _on_analytics_ready(self, analytics, _summary_date: date) -> None:
+    def _on_analytics_ready(self, analytics: DailyAnalytics | None, _summary_date: date) -> None:
         self._latest_analytics = analytics
         self._render_all(self._selected_date)
 
-    def _on_timeline_ready(self, timeline, _summary_date: date) -> None:
+    def _on_timeline_ready(
+        self, timeline: list[tuple[str, str, float, bool]], _summary_date: date
+    ) -> None:
         self._latest_timeline = timeline
         self._render_activity(self._selected_date)
 
     def _on_worker_error(self, message: str) -> None:
         self._priv_status.setText(message)
 
-    def _on_activity_updated(self, *_args) -> None:
+    def _on_activity_updated(self, *_args: object) -> None:
         self._worker_manager.refresh_snapshot(self._selected_date)
 
     def _on_date_selected(self, chosen: date) -> None:
@@ -517,16 +545,16 @@ class DashboardWindow(QMainWindow):
         )
         self._worker_manager.refresh_snapshot(self._selected_date, force=True)
 
-    def _on_monitoring_status_changed(self, health) -> None:
+    def _on_monitoring_status_changed(self, health: object) -> None:
         self._monitoring_health = health
         self._render_diagnostics()
 
-    def _on_runtime_status(self, status) -> None:
+    def _on_runtime_status(self, status: object) -> None:
         self._runtime_status = status
         self._render_ai()
         self._render_diagnostics()
 
-    def _on_inference_status_changed(self, status) -> None:
+    def _on_inference_status_changed(self, status: object) -> None:
         self._inference_status = status
         self._render_ai()
 
@@ -611,8 +639,11 @@ class DashboardWindow(QMainWindow):
         except OSError:
             self._pet_status.setText("Could not save pet preferences.")
             return
-        if self._pet is not None and hasattr(self._pet, "apply_preferences"):
-            self._pet.apply_preferences(updated)
+        apply_prefs = (
+            getattr(self._pet, "apply_preferences", None) if self._pet is not None else None
+        )
+        if callable(apply_prefs):
+            apply_prefs(updated)
         self._pet_status.setText("Pet preferences saved.")
 
     def _save_ai_settings(self) -> None:
@@ -685,7 +716,7 @@ class DashboardWindow(QMainWindow):
         )
         return result == QMessageBox.StandardButton.Yes
 
-    def closeEvent(self, event) -> None:  # noqa: N802
+    def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
         self._worker_manager.shutdown()
         super().closeEvent(event)
 

@@ -194,6 +194,7 @@ Replaced the former 2,819-line `DashboardWindow` monolith and duplicate componen
 * **`dashboard/pages/`** (`overview.py`, `activity.py`, `insights.py`, `memory.py`, `pet_studio.py`, `privacy.py`): asymmetric 3-column bento Overview + dedicated views for Activity (zero OCR text), AI Insights (`Measured` / `Deterministic` / `AI` attribution), Memory, Pet Studio, and Privacy (collapsed diagnostics accordion).
 * **`dashboard/goals.py`**: lightweight `DailyGoalStore` persisted in `QSettings` (zero SQLite schema change).
 * **`dashboard/data.py` & `workers.py`**: privacy-safe view models computed off the GUI thread via `DashboardWorkerManager` (`throttle_ms=500`, coalescing, stale `request_id` rejection, zero GUI-thread SQLite reads).
+* **Stabilization status (Day 2 / Part 6 — 2026-12-20):** `mypy src/paws_ai/dashboard` passes with **0 errors across 23 files** (no `Any` / `type: ignore`), `OverviewPage` reflows cleanly below `960 px` viewport width (`1440×900` & `1280×800` 3-column bento; `1024×680` 2-column + bottom Calendar/Goals row), and 9 real rendered screenshots (Light/Dark/Empty/Activity/Insights/Privacy) are visually verified. Full offline suite: **`307 passed, 2 skipped, 0 failed`**.
 
 ## 10. End-to-end workflow verification (Day 1 / Part 4 — 2026-12-20)
 

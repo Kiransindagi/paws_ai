@@ -29,7 +29,8 @@ class MiniMonthCalendarCard(SurfaceCard):
     date_selected = Signal(object)
 
     def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent, padding=18)
+        super().__init__(parent, padding=14)
+        self.setMinimumWidth(220)
         self._palette: ThemePalette = LIGHT_THEME
         self._selected: date = date.today()
         self._monitored: set[date] = set()
@@ -45,7 +46,7 @@ class MiniMonthCalendarCard(SurfaceCard):
         self._layout.addLayout(header)
 
         self._grid = QGridLayout()
-        self._grid.setSpacing(4)
+        self._grid.setSpacing(3)
         self._layout.addLayout(self._grid)
         self._rebuild()
 
@@ -61,6 +62,8 @@ class MiniMonthCalendarCard(SurfaceCard):
     def _clear_grid(self) -> None:
         while self._grid.count():
             item = self._grid.takeAt(0)
+            if item is None:
+                continue
             widget = item.widget()
             if widget is not None:
                 widget.hide()
@@ -92,7 +95,7 @@ class MiniMonthCalendarCard(SurfaceCard):
                     continue
                 current = date(year, month, day_num)
                 btn = QPushButton(str(day_num), self)
-                btn.setFixedSize(26, 26)
+                btn.setFixedSize(24, 24)
                 btn.setCursor(Qt.CursorShape.PointingHandCursor)
                 is_selected = current == self._selected
                 is_monitored = current in self._monitored
@@ -100,20 +103,20 @@ class MiniMonthCalendarCard(SurfaceCard):
                     btn.setStyleSheet(
                         f"background-color: {self._palette.accent_primary}; "
                         f"color: {self._palette.accent_primary_text}; border: none; "
-                        "border-radius: 13px; font-size: 11px; font-weight: 700; padding: 0px;"
+                        "border-radius: 12px; font-size: 11px; font-weight: 700; padding: 0px;"
                     )
                 elif is_monitored:
                     btn.setStyleSheet(
                         f"background-color: {self._palette.bg_surface_muted}; "
                         f"color: {self._palette.text_primary}; "
                         f"border: 1px solid {self._palette.border_strong}; "
-                        "border-radius: 13px; font-size: 11px; font-weight: 600; padding: 0px;"
+                        "border-radius: 12px; font-size: 11px; font-weight: 600; padding: 0px;"
                     )
                 else:
                     btn.setStyleSheet(
                         f"QPushButton {{ background-color: transparent; "
                         f"color: {self._palette.text_muted}; border: none; "
-                        "border-radius: 13px; font-size: 11px; padding: 0px; }\n"
+                        "border-radius: 12px; font-size: 11px; padding: 0px; }\n"
                         "QPushButton:hover { "
                         f"background-color: {self._palette.bg_surface_muted}; }}"
                     )
@@ -178,6 +181,8 @@ class DailyGoalsCard(SurfaceCard):
     def _clear_rows(self) -> None:
         while self._rows_layout.count():
             item = self._rows_layout.takeAt(0)
+            if item is None:
+                continue
             widget = item.widget()
             if widget is not None:
                 widget.hide()
@@ -204,14 +209,21 @@ class DailyGoalsCard(SurfaceCard):
             row.setContentsMargins(0, 2, 0, 2)
             row.setSpacing(8)
 
-            badge = QLabel("✓" if goal.completed else "○", row_frame)
+            badge = QLabel("●" if goal.completed else "○", row_frame)
             badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
             badge.setFixedSize(28, 28)
-            badge.setStyleSheet(
-                f"background-color: {self._palette.bg_surface_muted}; "
-                f"color: {self._palette.text_primary}; border-radius: 14px; "
-                "font-size: 12px; font-weight: 700;"
-            )
+            if goal.completed:
+                badge.setStyleSheet(
+                    f"background-color: {self._palette.accent_primary}; "
+                    f"color: {self._palette.accent_primary_text}; border-radius: 14px; "
+                    "font-size: 11px; font-weight: 700;"
+                )
+            else:
+                badge.setStyleSheet(
+                    f"background-color: {self._palette.bg_surface_muted}; "
+                    f"color: {self._palette.text_primary}; border-radius: 14px; "
+                    "font-size: 12px; font-weight: 700;"
+                )
 
             text_col = QVBoxLayout()
             text_col.setSpacing(1)

@@ -42,9 +42,11 @@ class DailyGoalStore:
 
     def focus_target_minutes(self) -> int:
         raw = self._settings.value(_KEY_FOCUS_TARGET, DEFAULT_FOCUS_TARGET_MINUTES)
+        if not isinstance(raw, (int, float, str)):
+            return DEFAULT_FOCUS_TARGET_MINUTES
         try:
             minutes = int(raw)
-        except (TypeError, ValueError):
+        except ValueError:
             return DEFAULT_FOCUS_TARGET_MINUTES
         return max(MIN_FOCUS_TARGET_MINUTES, min(MAX_FOCUS_TARGET_MINUTES, minutes))
 

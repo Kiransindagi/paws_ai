@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QListWidget,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -39,7 +40,7 @@ class TopHeaderBar(QWidget):
         super().__init__(parent)
         root = QHBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 6)
-        root.setSpacing(16)
+        root.setSpacing(10)
 
         left = QVBoxLayout()
         left.setSpacing(2)
@@ -56,30 +57,37 @@ class TopHeaderBar(QWidget):
 
         self._subtitle = QLabel("Loading local productivity summary...", self)
         self._subtitle.setObjectName("headerSubtitle")
+        self._subtitle.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         left.addWidget(self._subtitle)
         root.addLayout(left, 1)
 
         capsule = QFrame(self)
         capsule.setObjectName("headerCapsule")
+        capsule.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
         cap_layout = QHBoxLayout(capsule)
-        cap_layout.setContentsMargins(12, 8, 10, 8)
-        cap_layout.setSpacing(10)
+        cap_layout.setContentsMargins(10, 7, 8, 7)
+        cap_layout.setSpacing(8)
 
         self.monitoring_pill = StatusPill("Off", "#8A909A", capsule)
+        self.monitoring_pill.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
         self.ai_pill = StatusPill("Rules Only", "#64748B", capsule)
+        self.ai_pill.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
 
         self.monitoring_btn = QPushButton("Monitor", capsule)
         self.monitoring_btn.setObjectName("primaryButton")
+        self.monitoring_btn.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
         self.monitoring_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.monitoring_btn.setToolTip("Toggle local screen monitoring")
         self.monitoring_btn.clicked.connect(self.toggle_monitoring_requested.emit)
 
         self.theme_btn = QPushButton("Dark", capsule)
+        self.theme_btn.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
         self.theme_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.theme_btn.setToolTip("Switch light / dark theme")
         self.theme_btn.clicked.connect(self.toggle_theme_requested.emit)
 
         self.settings_btn = QPushButton("Settings", capsule)
+        self.settings_btn.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
         self.settings_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.settings_btn.setToolTip("Open AI provider settings")
         self.settings_btn.clicked.connect(self.open_settings_requested.emit)
@@ -118,7 +126,7 @@ class FloatingNavRail(QFrame):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("navRail")
-        self.setFixedWidth(186)
+        self.setFixedWidth(176)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 16, 12, 14)

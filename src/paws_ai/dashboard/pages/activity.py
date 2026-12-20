@@ -84,7 +84,12 @@ class ActivityPage(QScrollArea):
         self.act_timeline.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.act_timeline.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.act_timeline.verticalHeader().setVisible(False)
-        self.act_timeline.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        thdr = self.act_timeline.horizontalHeader()
+        thdr.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        thdr.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        thdr.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        thdr.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        thdr.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
         self.act_timeline.setMinimumHeight(240)
         timeline_card.body_layout.addWidget(self.act_timeline)
 
@@ -95,7 +100,7 @@ class ActivityPage(QScrollArea):
         )
         self.app_table = QTableWidget(0, 5, apps_card)
         self.app_table.setHorizontalHeaderLabels(
-            ["Application", "Category", "Prod.", "Neutral", "Unprod."]
+            ["App", "Category", "Prod.", "Neutral", "Unprod."]
         )
         self.app_table.setAlternatingRowColors(True)
         self.app_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -107,8 +112,8 @@ class ActivityPage(QScrollArea):
         self.app_table.setMinimumHeight(240)
         apps_card.body_layout.addWidget(self.app_table)
 
-        tables_row.addWidget(timeline_card, 3)
-        tables_row.addWidget(apps_card, 2)
+        tables_row.addWidget(timeline_card, 1)
+        tables_row.addWidget(apps_card, 1)
         layout.addLayout(tables_row, 1)
 
         self.setWidget(content)

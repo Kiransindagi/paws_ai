@@ -1,6 +1,6 @@
 # Bug Tracker
 
-## Open — implemented, unverified
+## Resolved — verified
 
 ### BUG-001 (P1): Maintenance loop spins when a daily summary keeps failing
 - **Root cause:** `ActivityStore.next_maintenance_deadline` counted the oldest
@@ -10,9 +10,9 @@
   `monitoring/service.py` re-ran retention roughly every 100 ms.
 - **Fix:** the observation deadline now joins `summary_jobs` and considers only
   days with `status = 'completed'`, which are the only rows deletion can touch.
-  File: `paws_ai/monitoring/database.py`.
-- **Regression test:** `tests/test_activity_store.py::test_failed_summary_does_not_schedule_immediate_maintenance`.
-- **Verification:** not executed (see `docs/TEST_REPORT.md`).
+  File: `src/paws_ai/storage/database.py`.
+- **Regression test:** `tests/integration/test_activity_store.py::test_failed_summary_does_not_schedule_immediate_maintenance`.
+- **Verification (2026-12-20, Day 2 / Part 6):** verified passing inside analytics & store suite (**70 passed, 0 failed**) and full offline suite (**307 passed, 2 skipped, 0 failed**).
 
 ## Review questions (not confirmed as defects)
 
@@ -32,5 +32,4 @@
 - **BUG-002 (P3):** sensitive title terms are substring matches (`exclusions.py`),
   so common words such as `login` or `vault` can exclude ordinary windows. A
   usability issue, not a privacy bypass.
-- **BUG-003 (P1, release blocker):** `monkey.glb` and `monkey_idle.png` have no
-  license provenance (see `docs/ASSET_LICENSES.md`).
+- **BUG-003 (resolved for production — 2026-12-20, Day 2 / Part 6):** legacy `monkey.glb` is no longer tracked and `assets/monkey/monkey_idle.png` was removed externally without restoring unverified assets (`assets/monkey/` no longer exists on disk). Zero production modules reference either file; production ships CC0 1.0 `assets/pet/cat.glb` + `assets/pet/LICENSE.txt`. Obsolete test in `tests/unit/test_pet_widget.py` was replaced with 3D `cat.glb` + CC0 license validation tests (20/20 passed). Root project `LICENSE` remains pending owner approval.

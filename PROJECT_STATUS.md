@@ -91,6 +91,18 @@ Zero source, test, config, or DB files modified. Completed architecture & planni
 
 ---
 
+## Day 2 / Part 6 Dashboard Stabilization Completed (2026-12-20)
+
+- **Git checkpoint committed:** `2ad0fb6` (Day 2 Part 5 modular editorial dashboard preserved cleanly; external `assets/monkey/monkey_idle.png` deletion investigated separately).
+- **Obsolete asset test resolved (`BUG-003`):** verified zero production references to `monkey_idle.png` (`assets/monkey/` no longer exists; `monkey.glb` no longer tracked; production uses CC0 `assets/pet/cat.glb` + `LICENSE.txt`). Replaced obsolete PNG test in `tests/unit/test_pet_widget.py` with 2 tests validating `cat.glb`, glTF header, CC0 license, and frameless translucent 3D `PetWidget` (**20/20 passed**).
+- **Dashboard type safety:** eliminated all **`24 → 0` MyPy errors** across `8` files (`23` dashboard source files clean; zero blanket `Any`, zero `type: ignore`).
+- **Responsive & visual verification:** added `< 960 px` viewport breakpoint on `OverviewPage` (3-column bento at `1440×900` & `1280×800`; 2-column + bottom Calendar/Daily Plan row at `1024×680`), non-truncating header status pills, compact chart bar labels (`slot < 44 px`), unclipped `Mo`–`Su` calendar, balanced `ActivityPage` tables (`App` header), and crisp universal glyphs (`●`/`○`, `+`/`−`). Visually verified **9 rendered screenshots** (Light/Dark/Empty/Activity/Insights/Privacy).
+- **Stabilization tests:** added 5 end-to-end integration tests in `tests/integration/test_dashboard_redesign.py` (**9/9 passed**).
+- **Validation:** full offline Python suite **`307 passed, 2 skipped, 0 failed`** (`17` subtests); dashboard **`38/38`**; analytics & store **`70/70`** (verifying `BUG-001`); providers **`33/33`**; OCR & monitoring **`54/54`**; live Ollama **`9/9`**; JS **`5/5`**; Ruff (13 changed files) **`All checks passed!`**; MyPy `dashboard/` **`0 errors`**; startup/shutdown **`rc=0`**; live DB (`user_version=2`, `38` obs, `2` summaries) untouched.
+- See [docs/architecture/DAY2_PART6_STABILIZATION_REPORT.md](docs/architecture/DAY2_PART6_STABILIZATION_REPORT.md).
+
+---
+
 ## 2. Actual Architecture (As Built)
 
 Single Python 3.12 process (`python -m paws_ai` → `paws_ai/__main__.py` → `paws_ai.app.main`) with:
