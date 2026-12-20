@@ -1,5 +1,7 @@
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -12,6 +14,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from paws_ai.dashboard.themes import DARK_THEME, LIGHT_THEME, build_stylesheet
 from paws_ai.pet.preferences import Personality, PetPreferences
 
 
@@ -26,6 +29,7 @@ class PetSettingsDialog(QDialog):
         self.setMinimumWidth(360)
 
         form = QFormLayout()
+        form.setSpacing(10)
         self.personality = QComboBox(self)
         for personality in Personality:
             self.personality.addItem(
@@ -72,12 +76,38 @@ class PetSettingsDialog(QDialog):
             QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel,
             parent=self,
         )
+        save_button = buttons.button(QDialogButtonBox.StandardButton.Save)
+        if save_button is not None:
+            save_button.setObjectName("primaryButton")
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(12)
         layout.addLayout(form)
         layout.addWidget(buttons)
+
+        if parent is None:
+            palette = DARK_THEME if self._is_dark_system() else LIGHT_THEME
+            self.setStyleSheet(build_stylesheet(palette))
+
+    @staticmethod
+    def _is_dark_system() -> bool:
+        app = QApplication.instance()
+        if app is None:
+            return False
+        style_hints = getattr(app, "styleHints", None)
+        if callable(style_hints):
+            scheme_fn = getattr(style_hints(), "colorScheme", None)
+            if callable(scheme_fn):
+                scheme = scheme_fn()
+                if scheme == Qt.ColorScheme.Dark:
+                    return True
+                if scheme == Qt.ColorScheme.Light:
+                    return False
+        window_color = app.palette().color(QPalette.ColorRole.Window)
+        return bool(window_color.lightness() < 128)
 
     def preferences(self) -> PetPreferences:
         return PetPreferences(

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from paws_ai.monitoring.models import ActivityObservation
 
-_SCHEMA_VERSION = 4
+_SCHEMA_VERSION = 5
 _V4_OBSERVATION_COLUMNS: tuple[tuple[str, str], ...] = (
     ("classification_source", "TEXT NOT NULL DEFAULT 'rules'"),
     ("classification_reason", "TEXT NOT NULL DEFAULT ''"),
@@ -17,6 +17,13 @@ _V4_OBSERVATION_COLUMNS: tuple[tuple[str, str], ...] = (
     ("secondary_category", "TEXT NOT NULL DEFAULT ''"),
     ("learning_mode", "TEXT NOT NULL DEFAULT ''"),
     ("topic", "TEXT NOT NULL DEFAULT ''"),
+)
+_V5_OBSERVATION_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("process_id", "INTEGER NOT NULL DEFAULT 0"),
+    ("domain", "TEXT NOT NULL DEFAULT ''"),
+    ("page_title", "TEXT NOT NULL DEFAULT ''"),
+    ("browser_context_source", "TEXT NOT NULL DEFAULT ''"),
+    ("activity_label", "TEXT NOT NULL DEFAULT ''"),
 )
 _DETAIL_RETENTION = timedelta(hours=24)
 _SUMMARY_RETENTION = timedelta(days=40)
@@ -76,7 +83,12 @@ class ActivityStore:
                     classification_evidence TEXT NOT NULL DEFAULT '',
                     secondary_category TEXT NOT NULL DEFAULT '',
                     learning_mode TEXT NOT NULL DEFAULT '',
-                    topic TEXT NOT NULL DEFAULT ''
+                    topic TEXT NOT NULL DEFAULT '',
+                    process_id INTEGER NOT NULL DEFAULT 0,
+                    domain TEXT NOT NULL DEFAULT '',
+                    page_title TEXT NOT NULL DEFAULT '',
+                    browser_context_source TEXT NOT NULL DEFAULT '',
+                    activity_label TEXT NOT NULL DEFAULT ''
                 );
                 CREATE INDEX IF NOT EXISTS idx_observations_time
                     ON activity_observations(observed_at_utc);
@@ -155,7 +167,7 @@ class ActivityStore:
                         ADD COLUMN ocr_confidence REAL NOT NULL DEFAULT 0.0
                         """
                     )
-                for col_name, col_def in _V4_OBSERVATION_COLUMNS:
+                for col_name, col_def in (*_V4_OBSERVATION_COLUMNS, *_V5_OBSERVATION_COLUMNS):
                     if col_name not in columns:
                         connection.execute(
                             f"ALTER TABLE activity_observations ADD COLUMN {col_name} {col_def}"
@@ -174,8 +186,10 @@ class ActivityStore:
                     ocr_confidence, duration_seconds, is_idle, screen_changed,
                     ocr_suppressed_sensitive, classification_source,
                     classification_reason, classification_evidence,
-                    secondary_category, learning_mode, topic
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    secondary_category, learning_mode, topic,
+                    process_id, domain, page_title, browser_context_source,
+                    activity_label
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     observed_at_utc,
@@ -197,6 +211,11 @@ class ActivityStore:
                     observation.secondary_category,
                     observation.learning_mode,
                     observation.topic,
+                    int(observation.process_id),
+                    observation.domain.strip().casefold()[:200],
+                    observation.page_title.strip()[:300],
+                    observation.browser_context_source.strip()[:32],
+                    observation.activity_label.strip()[:160],
                 ),
             )
             rowid = cursor.lastrowid
@@ -216,6 +235,8 @@ class ActivityStore:
         secondary_category: str = "",
         learning_mode: str = "",
         topic: str = "",
+        domain: str | None = None,
+        activity_label: str = "",
     ) -> bool:
         if observation_id <= 0:
             raise ValueError("Observation ID must be positive.")
@@ -229,6 +250,7 @@ class ActivityStore:
         ):
             raise ValueError("Activity confidence must be between zero and one.")
         evidence_json = json.dumps(list(evidence[:8]), ensure_ascii=True)
+        clean_domain = domain.strip().casefold()[:200] if isinstance(domain, str) else ""
         with self._connect() as connection:
             cursor = connection.execute(
                 """
@@ -236,7 +258,9 @@ class ActivityStore:
                 SET activity_category = ?, confidence = ?,
                     classification_source = ?, classification_reason = ?,
                     classification_evidence = ?, secondary_category = ?,
-                    learning_mode = ?, topic = ?
+                    learning_mode = ?, topic = ?,
+                    domain = CASE WHEN ? != '' THEN ? ELSE domain END,
+                    activity_label = ?
                 WHERE id = ?
                 """,
                 (
@@ -248,6 +272,9 @@ class ActivityStore:
                     secondary_category.strip()[:64],
                     learning_mode.strip()[:32],
                     topic.strip()[:80],
+                    clean_domain,
+                    clean_domain,
+                    activity_label.strip()[:160],
                     observation_id,
                 ),
             )
@@ -353,7 +380,9 @@ class ActivityStore:
                        is_idle, screen_changed, ocr_suppressed_sensitive,
                        classification_source, classification_reason,
                        classification_evidence, secondary_category,
-                       learning_mode, topic
+                       learning_mode, topic,
+                       process_id, domain, page_title, browser_context_source,
+                       activity_label
                 FROM activity_observations
                 WHERE local_date = ?
                 ORDER BY observed_at_utc
@@ -392,6 +421,11 @@ class ActivityStore:
                     secondary_category=row["secondary_category"] or "",
                     learning_mode=row["learning_mode"] or "",
                     topic=row["topic"] or "",
+                    process_id=int(row["process_id"] or 0),
+                    domain=row["domain"] or "",
+                    page_title=row["page_title"] or "",
+                    browser_context_source=row["browser_context_source"] or "",
+                    activity_label=row["activity_label"] or "",
                 )
             )
         return observations

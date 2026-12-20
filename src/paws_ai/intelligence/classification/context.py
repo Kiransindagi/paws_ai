@@ -12,19 +12,14 @@ from dataclasses import dataclass
 
 from paws_ai.core.taxonomy import ActivityCategory
 from paws_ai.intelligence.models import ActivityClassification, ClassificationSource
+from paws_ai.monitoring.browser.models import (
+    clean_browser_window_title,
+    infer_domain_from_title,
+)
+from paws_ai.monitoring.capture.app_identity import BROWSER_PROCESSES
 from paws_ai.monitoring.models import ActivityObservation
 
-_BROWSER_PROCESSES = frozenset(
-    {
-        "msedge.exe",
-        "chrome.exe",
-        "firefox.exe",
-        "brave.exe",
-        "arc.exe",
-        "opera.exe",
-        "vivaldi.exe",
-    }
-)
+_BROWSER_PROCESSES = BROWSER_PROCESSES
 _IDE_PROCESSES = frozenset(
     {
         "code.exe",
@@ -183,6 +178,7 @@ _ENTERTAINMENT_CUES = (
     "prank",
     "vlog",
     "music video",
+    "music",
     "official video",
     "official audio",
     "lyrics",
@@ -199,12 +195,14 @@ _ENTERTAINMENT_CUES = (
     "netflix",
     "stand-up",
     "stand up",
+    "standup",
     "soundtrack",
     "song",
     "album",
     "twitch stream",
     "live stream",
 )
+_MUSIC_CUES = ("music", "song", "album", "lyrics", "soundtrack", "official audio", "music video")
 _RESEARCH_CUES = (
     "arxiv",
     "doi:",
@@ -215,6 +213,8 @@ _RESEARCH_CUES = (
     "proceedings",
     "scholar.google",
     "google scholar",
+    "semantic scholar",
+    "semanticscholar",
     "pubmed",
     "ieee",
     "acm digital",
@@ -222,6 +222,8 @@ _RESEARCH_CUES = (
     "icml",
     "iclr",
     "cvpr",
+    "openreview",
+    "papers with code",
     "literature review",
     "methodology",
     "bibliography",
@@ -230,6 +232,54 @@ _RESEARCH_CUES = (
     "research paper",
     "abstract",
     "empirical study",
+)
+_DOCS_READING_CUES = (
+    "documentation",
+    "reference",
+    "user guide",
+    "study guide",
+    "lecture notes",
+    "specification",
+    "reading",
+    "view only",
+    "read only",
+)
+_GITHUB_ISSUE_CUES = (
+    "issues",
+    "issue #",
+    "/issues",
+    "projects",
+    "/projects",
+    "milestone",
+    "kanban",
+    "board",
+    "triage",
+)
+_GITHUB_DOCS_CUES = (
+    "readme",
+    "wiki",
+    "/wiki",
+    "documentation",
+    "docs/",
+    "guide",
+    "tutorial",
+)
+_GITHUB_REVIEW_CUES = (
+    "pull request",
+    "pull requests",
+    "/pull",
+    "commit",
+    "code review",
+)
+_RESEARCH_PORTAL_DOMAINS = (
+    "openreview.net",
+    "pubmed.ncbi.nlm.nih.gov",
+    "ieeexplore.ieee.org",
+    "dl.acm.org",
+    "paperswithcode.com",
+    "sciencedirect.com",
+    "springer.com",
+    "nature.com",
 )
 _DOCS_CUES = (
     "docs.python.org",
@@ -440,6 +490,9 @@ _GENERIC_WINDOW_TITLES = frozenset(
         "command prompt",
         "terminal",
         "youtube",
+        "gmail",
+        "github",
+        "google docs",
         "chatgpt",
         "chatgpt classic",
         "claude",
@@ -471,10 +524,13 @@ class ObservationSignals:
     has_meaningful_title: bool
     topic: str
     is_generic_title: bool
+    page_title: str = ""
+    browser_context_source: str = ""
 
 
 def _clean_browser_title(raw_title: str) -> str:
-    return _BROWSER_SUFFIX_RE.sub("", raw_title.strip()).strip()
+    cleaned = clean_browser_window_title(raw_title)
+    return _BROWSER_SUFFIX_RE.sub("", cleaned).strip()
 
 
 def _detect_app_role(process_lower: str, title_lower: str) -> str:
@@ -504,33 +560,50 @@ def _detect_app_role(process_lower: str, title_lower: str) -> str:
         return "system"
     if "visual studio code" in title_lower or "antigravity ide" in title_lower:
         return "ide"
+    if any(
+        b in process_lower
+        for b in ("microsoft edge", "google chrome", "mozilla firefox", "brave", "opera", "vivaldi")
+    ):
+        return "browser"
     return "other"
 
 
 def _detect_platform(title_lower: str, domain: str) -> str:
     if "youtube" in title_lower or "youtube.com" in domain or "youtu.be" in domain:
         return "youtube"
+    if "mail.google.com" in domain or "gmail" in title_lower:
+        return "gmail"
+    if any(
+        d in domain for d in ("outlook.live.com", "outlook.office.com", "outlook.office365.com")
+    ):
+        return "outlook_web"
+    if "scholar.google.com" in domain or "google scholar" in title_lower:
+        return "google_scholar"
+    if "semanticscholar.org" in domain or "semantic scholar" in title_lower:
+        return "semantic_scholar"
     if "arxiv" in title_lower or "arxiv.org" in domain:
         return "arxiv"
+    if any(d in domain for d in _RESEARCH_PORTAL_DOMAINS):
+        return "research_portal"
     if "github" in title_lower or "github.com" in domain:
         return "github"
     if "stackoverflow" in title_lower or "stack overflow" in title_lower:
         return "stackoverflow"
-    if "chatgpt" in title_lower or "openai.com" in domain:
+    if "chatgpt" in title_lower or "openai.com" in domain or "chatgpt.com" in domain:
         return "chatgpt"
-    if "claude" in title_lower:
+    if "claude" in title_lower or "claude.ai" in domain:
         return "claude"
-    if "gemini" in title_lower:
+    if "gemini" in title_lower or "gemini.google.com" in domain:
         return "gemini"
     if any(p in title_lower for p in ("coursera", "udemy", "edx", "khan academy", "freecodecamp")):
         return "course_platform"
-    if "wikipedia" in title_lower:
+    if "wikipedia" in title_lower or "wikipedia.org" in domain:
         return "wikipedia"
     if any(d in title_lower or d in domain for d in ("docs.python.org", "mdn", "readthedocs")):
         return "documentation"
-    if "google docs" in title_lower:
+    if "docs.google.com" in domain or "google docs" in title_lower:
         return "google_docs"
-    if "figma" in title_lower:
+    if "figma" in title_lower or "figma.com" in domain:
         return "figma"
     if "google meet" in title_lower or "meet.google.com" in domain:
         return "google_meet"
@@ -564,15 +637,22 @@ def extract_signals(
     """Extract normalized, privacy-safe contextual signals from ``observation``."""
     process_lower = (observation.process_name or observation.application or "").strip().casefold()
     raw_title = (observation.window_title or "").strip()[:500]
-    clean_title = _clean_browser_title(raw_title)
+    page_title = (observation.page_title or "").strip()[:300]
+    clean_title = _clean_browser_title(page_title or raw_title)
     title_lower = clean_title.casefold()
     ocr_text = (
         observation.ocr_text[:4_000].casefold()
         if use_ocr and not observation.ocr_suppressed_sensitive and observation.ocr_text
         else ""
     )
-    domain_match = _DOMAIN_RE.search(clean_title)
-    domain = domain_match.group(1).casefold() if domain_match else ""
+    explicit_domain = (observation.domain or "").strip().casefold().removeprefix("www.")
+    if explicit_domain:
+        domain = explicit_domain
+    else:
+        domain = infer_domain_from_title(clean_title)
+        if not domain:
+            domain_match = _DOMAIN_RE.search(clean_title)
+            domain = domain_match.group(1).casefold() if domain_match else ""
     app_role = _detect_app_role(process_lower, title_lower)
     platform = _detect_platform(title_lower, domain)
     combined = f"{title_lower}\n{ocr_text}" if ocr_text else title_lower
@@ -588,6 +668,8 @@ def extract_signals(
         has_meaningful_title=not is_generic,
         topic=_infer_topic(combined),
         is_generic_title=is_generic,
+        page_title=page_title or clean_title,
+        browser_context_source=(observation.browser_context_source or "").strip(),
     )
 
 
@@ -610,30 +692,70 @@ def classify_with_context(
     )
     combined = f"{signals.title_lower}\n{ocr_lower}" if ocr_lower else signals.title_lower
     source_tag = "window title + OCR" if signals.has_ocr else "window title"
+    browser_src = signals.browser_context_source or source_tag
+    app_short = observation.application.strip() or (
+        "VS Code" if "code.exe" in signals.process_lower else "Desktop App"
+    )
+    if app_short.casefold() == "code.exe":
+        app_short = "VS Code"
+    elif app_short.casefold() == "windowsterminal.exe":
+        app_short = "Windows Terminal"
 
     # 1. Explicit video / YouTube disambiguation (NEVER classify YouTube by domain alone)
     if signals.platform == "youtube":
+        yt_domain = signals.domain or "youtube.com"
         if _any_cue(combined, _LEARNING_VIDEO_CUES):
+            label_topic = signals.topic or "Educational video"
             return ActivityClassification(
                 category=ActivityCategory.LEARNING,
                 confidence=0.86,
-                reason=f"Educational video cues detected in {source_tag}.",
-                evidence=("platform:youtube", f"source:{source_tag}", "cues:educational_video"),
+                reason=f"Educational video cues detected via {browser_src}.",
+                evidence=(f"domain:{yt_domain}", f"source:{browser_src}", "cues:educational_video"),
                 source=ClassificationSource.RULES,
                 secondary_category="educational_video",
                 learning_mode="passive",
                 topic=signals.topic or "Tutorial",
+                domain=yt_domain,
+                activity_label=f"YouTube — {label_topic}",
             )
         if _any_cue(combined, _ENTERTAINMENT_CUES):
+            is_music = _any_cue(combined, _MUSIC_CUES)
             return ActivityClassification(
                 category=ActivityCategory.ENTERTAINMENT,
                 confidence=0.85,
-                reason=f"Entertainment video cues detected in {source_tag}.",
-                evidence=("platform:youtube", f"source:{source_tag}", "cues:entertainment"),
+                reason=f"Entertainment video cues detected via {browser_src}.",
+                evidence=(
+                    f"domain:{yt_domain}",
+                    f"source:{browser_src}",
+                    "cues:music" if is_music else "cues:entertainment",
+                ),
                 source=ClassificationSource.RULES,
-                secondary_category="video",
+                secondary_category="music" if is_music else "video",
+                domain=yt_domain,
+                activity_label="YouTube — Music" if is_music else "YouTube — Entertainment",
             )
-        return None  # Bare YouTube or ambiguous title -> Stage C or Unknown
+        return None  # Bare YouTube or ambiguous title -> Stage C/D or Unknown
+
+    # 1b. Webmail (Gmail / Outlook Web) — NEVER expose email subjects or bodies
+    if signals.platform in {"gmail", "outlook_web"}:
+        mail_domain = signals.domain or (
+            "mail.google.com" if signals.platform == "gmail" else "outlook.live.com"
+        )
+        mail_name = "Gmail" if signals.platform == "gmail" else "Outlook Web"
+        return ActivityClassification(
+            category=ActivityCategory.COMMUNICATION,
+            confidence=0.88,
+            reason="Webmail activity detected (email body capture disabled by default).",
+            evidence=(
+                f"platform:{signals.platform}",
+                f"domain:{mail_domain}",
+                "privacy:body_not_captured",
+            ),
+            source=ClassificationSource.RULES,
+            secondary_category="email",
+            domain=mail_domain,
+            activity_label=f"{mail_name} — Email activity",
+        )
 
     # 2. Streaming platforms with explicit entertainment context
     if signals.platform == "streaming":
@@ -641,27 +763,45 @@ def classify_with_context(
             return ActivityClassification(
                 category=ActivityCategory.ENTERTAINMENT,
                 confidence=0.84,
-                reason=f"Streaming entertainment cues detected in {source_tag}.",
-                evidence=(f"platform:{signals.platform}", f"source:{source_tag}"),
+                reason=f"Streaming entertainment cues detected via {browser_src}.",
+                evidence=(f"platform:{signals.platform}", f"source:{browser_src}"),
                 source=ClassificationSource.RULES,
+                domain=signals.domain,
+                activity_label="Streaming — Entertainment",
             )
         return None
 
-    # 3. Research papers & academic platforms
-    if signals.platform == "arxiv" or _any_cue(combined, _RESEARCH_CUES):
+    # 3. Research papers & academic platforms (arXiv, Google Scholar, Semantic Scholar, portals)
+    if signals.platform in {
+        "arxiv",
+        "google_scholar",
+        "semantic_scholar",
+        "research_portal",
+    } or _any_cue(combined, _RESEARCH_CUES):
+        portal_labels = {
+            "arxiv": "arXiv",
+            "google_scholar": "Google Scholar",
+            "semantic_scholar": "Semantic Scholar",
+            "research_portal": "Research Portal",
+        }
+        portal_name = portal_labels.get(signals.platform, "Research")
         return ActivityClassification(
             category=ActivityCategory.RESEARCH,
-            confidence=0.87,
-            reason=f"Research paper cues detected in {source_tag}.",
-            evidence=(f"source:{source_tag}", "cues:research_paper"),
+            confidence=0.88,
+            reason=f"Research paper cues detected via {browser_src}.",
+            evidence=(f"source:{browser_src}", "cues:research_paper"),
             source=ClassificationSource.RULES,
             secondary_category="reading",
             learning_mode="research",
             topic=signals.topic or "Research Paper",
+            domain=signals.domain,
+            activity_label=f"{portal_name} — Research",
         )
 
-    # 4. Technical documentation reading
-    if signals.platform == "documentation" or _any_cue(combined, _DOCS_CUES):
+    # 4. Technical documentation reading (let Google Docs & GitHub use their nuanced rules below)
+    if signals.platform not in {"google_docs", "github"} and (
+        signals.platform == "documentation" or _any_cue(combined, _DOCS_CUES)
+    ):
         return ActivityClassification(
             category=ActivityCategory.READING,
             confidence=0.83,
@@ -744,6 +884,7 @@ def classify_with_context(
                 secondary_category="development",
                 learning_mode="active",
                 topic=signals.topic or "Testing & Debugging",
+                activity_label=f"{app_short} — Debugging",
             )
         if _any_cue(combined, _TERMINAL_CODING_CUES) or _CODE_FILE_RE.search(combined):
             return ActivityClassification(
@@ -755,6 +896,7 @@ def classify_with_context(
                 secondary_category="terminal_development",
                 learning_mode="applied",
                 topic=signals.topic or "Project Development",
+                activity_label=f"{app_short} — Development",
             )
         return None  # Bare PowerShell/CMD with no content -> Stage C or Unknown
 
@@ -770,6 +912,7 @@ def classify_with_context(
                 secondary_category="development",
                 learning_mode="active",
                 topic=signals.topic or "Testing & Debugging",
+                activity_label=f"{app_short} — Debugging",
             )
         if _DATA_FILE_RE.search(combined) or _any_cue(combined, _DATA_ANALYSIS_CUES):
             return ActivityClassification(
@@ -780,6 +923,7 @@ def classify_with_context(
                 source=ClassificationSource.RULES,
                 learning_mode="applied",
                 topic=signals.topic or "Data Analysis",
+                activity_label=f"{app_short} — Data analysis",
             )
         if _DOC_FILE_RE.search(signals.title_lower) and not _CODE_FILE_RE.search(
             signals.title_lower
@@ -792,10 +936,12 @@ def classify_with_context(
                 source=ClassificationSource.RULES,
                 learning_mode="applied",
                 topic=signals.topic or "Technical Writing",
+                activity_label=f"{app_short} — Technical writing",
             )
         if _CODE_FILE_RE.search(combined) or any(
             tok in combined for tok in ("def ", "class ", "import ", "function ", "return ")
         ):
+            impl_topic = f"{signals.topic} implementation" if signals.topic else "Implementation"
             return ActivityClassification(
                 category=ActivityCategory.CODING,
                 confidence=0.88,
@@ -804,6 +950,7 @@ def classify_with_context(
                 source=ClassificationSource.RULES,
                 learning_mode="applied",
                 topic=signals.topic or "Software Development",
+                activity_label=f"{app_short} — {impl_topic}",
             )
         # Workspace title like "PAWS AI - Antigravity IDE" (not bare app splash screen)
         if signals.has_meaningful_title and " - " in signals.clean_title:
@@ -816,6 +963,7 @@ def classify_with_context(
                 secondary_category="workspace",
                 learning_mode="applied",
                 topic=signals.topic or "Software Development",
+                activity_label=f"{app_short} — Project workspace",
             )
         return None  # Bare IDE splash -> Unknown
 
@@ -844,8 +992,38 @@ def classify_with_context(
             topic=signals.topic or "Data Analysis",
         )
 
-    # 13. Writing / notes apps
-    if (signals.app_role == "writing" or signals.platform == "google_docs") and (
+    # 13. Writing / notes apps & Google Docs (distinguish writing vs reading docs)
+    if signals.platform == "google_docs":
+        docs_domain = signals.domain or "docs.google.com"
+        if not signals.has_meaningful_title and not signals.has_ocr:
+            return None
+        if _any_cue(combined, _DOCS_READING_CUES):
+            return ActivityClassification(
+                category=ActivityCategory.READING,
+                confidence=0.82,
+                reason=f"Documentation reading cues detected via {browser_src}.",
+                evidence=("platform:google_docs", f"domain:{docs_domain}", f"source:{browser_src}"),
+                source=ClassificationSource.RULES,
+                secondary_category="documentation",
+                learning_mode="research",
+                topic=signals.topic or "Documentation",
+                domain=docs_domain,
+                activity_label="Google Docs — Reading documentation",
+            )
+        return ActivityClassification(
+            category=ActivityCategory.WRITING,
+            confidence=0.83,
+            reason=f"Document editing context detected via {browser_src}.",
+            evidence=("platform:google_docs", f"domain:{docs_domain}", f"source:{browser_src}"),
+            source=ClassificationSource.RULES,
+            secondary_category="document",
+            learning_mode="active",
+            topic=signals.topic or "Writing & Notes",
+            domain=docs_domain,
+            activity_label="Google Docs — Writing document",
+        )
+
+    if signals.app_role == "writing" and (
         signals.has_meaningful_title or _any_cue(combined, _WRITING_CUES)
     ):
         return ActivityClassification(
@@ -854,32 +1032,66 @@ def classify_with_context(
             reason=f"Writing/note-taking cues detected in {source_tag}.",
             evidence=(f"source:{source_tag}", "cues:writing"),
             source=ClassificationSource.RULES,
-            learning_mode="active" if signals.app_role == "writing" else "",
+            learning_mode="active",
             topic=signals.topic or "Writing & Notes",
+            activity_label=f"{app_short} — Writing & notes",
         )
 
-    # 14. GitHub / Stack Overflow in browser
-    if signals.platform == "github" and (signals.has_meaningful_title or signals.has_ocr):
+    # 14. GitHub / Stack Overflow in browser (nuanced GitHub activity!)
+    if signals.platform == "github":
+        gh_domain = signals.domain or "github.com"
+        if not signals.has_meaningful_title and not signals.has_ocr:
+            return None
+        if _any_cue(combined, _GITHUB_ISSUE_CUES):
+            return ActivityClassification(
+                category=ActivityCategory.ADMINISTRATION,
+                confidence=0.82,
+                reason=f"GitHub issue/project management cues detected via {browser_src}.",
+                evidence=("platform:github", f"domain:{gh_domain}", "cues:issues"),
+                source=ClassificationSource.RULES,
+                secondary_category="development",
+                topic=signals.topic or "Project Management",
+                domain=gh_domain,
+                activity_label="GitHub — Managing issues",
+            )
+        if _any_cue(combined, _GITHUB_DOCS_CUES):
+            return ActivityClassification(
+                category=ActivityCategory.RESEARCH,
+                confidence=0.82,
+                reason=f"GitHub documentation reading cues detected via {browser_src}.",
+                evidence=("platform:github", f"domain:{gh_domain}", "cues:documentation"),
+                source=ClassificationSource.RULES,
+                secondary_category="documentation",
+                learning_mode="research",
+                topic=signals.topic or "Documentation",
+                domain=gh_domain,
+                activity_label="GitHub — Project documentation",
+            )
+        is_review = _any_cue(combined, _GITHUB_REVIEW_CUES)
         return ActivityClassification(
             category=ActivityCategory.CODING,
-            confidence=0.79,
-            reason=f"Code repository browsing cues detected in {source_tag}.",
-            evidence=("platform:github", f"source:{source_tag}"),
+            confidence=0.83,
+            reason=f"GitHub code/repository activity detected via {browser_src}.",
+            evidence=("platform:github", f"domain:{gh_domain}", f"source:{browser_src}"),
             source=ClassificationSource.RULES,
-            secondary_category="research",
-            learning_mode="research",
+            secondary_category="development",
+            learning_mode="applied",
             topic=signals.topic or "Software Engineering",
+            domain=gh_domain,
+            activity_label="GitHub — Code review" if is_review else "GitHub — Project repository",
         )
     if signals.platform == "stackoverflow" and (signals.has_meaningful_title or signals.has_ocr):
         return ActivityClassification(
             category=ActivityCategory.DEBUGGING,
             confidence=0.80,
-            reason=f"Technical Q&A debugging cues detected in {source_tag}.",
-            evidence=("platform:stackoverflow", f"source:{source_tag}"),
+            reason=f"Technical Q&A debugging cues detected via {browser_src}.",
+            evidence=("platform:stackoverflow", f"source:{browser_src}"),
             source=ClassificationSource.RULES,
             secondary_category="research",
             learning_mode="research",
             topic=signals.topic or "Troubleshooting",
+            domain=signals.domain or "stackoverflow.com",
+            activity_label="Stack Overflow — Troubleshooting",
         )
 
     # 15. Social media (only when platform + title/content indicates feed browsing)
@@ -942,9 +1154,11 @@ def classify_with_context(
             category=ActivityCategory.BROWSING,
             confidence=0.62,
             reason="Identifiable web page without strong topic cues; eligible for AI refinement.",
-            evidence=("role:browser", "source:window_title"),
+            evidence=("role:browser", f"source:{browser_src}"),
             source=ClassificationSource.RULES,
             topic=signals.topic,
+            domain=signals.domain,
+            activity_label=f"{signals.domain} — Browsing" if signals.domain else "",
         )
 
     return None

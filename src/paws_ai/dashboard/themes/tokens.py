@@ -72,7 +72,7 @@ class ThemePalette:
 def build_stylesheet(p: ThemePalette) -> str:
     """Generate the single cohesive Qt stylesheet for the dashboard."""
     return f"""
-QMainWindow, QWidget#root {{
+QMainWindow, QDialog, QMessageBox, QWidget#root {{
     background-color: {p.bg_canvas};
     color: {p.text_primary};
     font-family: "{TYPOGRAPHY.family}", "Inter", sans-serif;
@@ -397,12 +397,16 @@ QPushButton#linkButton:hover {{
 }}
 
 QLineEdit, QComboBox, QDoubleSpinBox, QSpinBox {{
-    background-color: {p.bg_surface_muted};
+    background-color: {p.bg_surface};
     color: {p.text_primary};
-    border: 1px solid {p.border_subtle};
+    border: 1px solid {p.border_strong};
     border-radius: 12px;
     padding: 7px 12px;
     font-size: 12px;
+}}
+
+QSpinBox, QDoubleSpinBox {{
+    padding-right: 26px;
 }}
 
 QLineEdit:focus, QComboBox:focus, QDoubleSpinBox:focus, QSpinBox:focus {{
@@ -410,9 +414,83 @@ QLineEdit:focus, QComboBox:focus, QDoubleSpinBox:focus, QSpinBox:focus {{
     background-color: {p.bg_surface};
 }}
 
+QLineEdit:disabled, QComboBox:disabled, QDoubleSpinBox:disabled, QSpinBox:disabled {{
+    background-color: {p.bg_canvas};
+    color: {p.text_muted};
+    border: 1px solid {p.border_subtle};
+}}
+
 QComboBox::drop-down {{
+    subcontrol-origin: padding;
+    subcontrol-position: top right;
+    width: 24px;
     border: none;
-    padding-right: 8px;
+    background: transparent;
+}}
+
+QComboBox::down-arrow {{
+    width: 0px;
+    height: 0px;
+    border-left: 4px solid transparent;
+    border-right: 4px solid transparent;
+    border-top: 5px solid {p.text_secondary};
+    margin-right: 6px;
+}}
+
+QComboBox::down-arrow:disabled {{
+    border-top-color: {p.text_muted};
+}}
+
+QSpinBox::up-button, QDoubleSpinBox::up-button {{
+    subcontrol-origin: border;
+    subcontrol-position: top right;
+    width: 22px;
+    border: none;
+    background: transparent;
+    margin-top: 3px;
+    margin-right: 4px;
+}}
+
+QSpinBox::down-button, QDoubleSpinBox::down-button {{
+    subcontrol-origin: border;
+    subcontrol-position: bottom right;
+    width: 22px;
+    border: none;
+    background: transparent;
+    margin-bottom: 3px;
+    margin-right: 4px;
+}}
+
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{
+    width: 0px;
+    height: 0px;
+    border-left: 4px solid transparent;
+    border-right: 4px solid transparent;
+    border-bottom: 5px solid {p.text_secondary};
+}}
+
+QSpinBox::up-arrow:hover, QDoubleSpinBox::up-arrow:hover {{
+    border-bottom-color: {p.text_primary};
+}}
+
+QSpinBox::up-arrow:disabled, QDoubleSpinBox::up-arrow:disabled {{
+    border-bottom-color: {p.text_muted};
+}}
+
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{
+    width: 0px;
+    height: 0px;
+    border-left: 4px solid transparent;
+    border-right: 4px solid transparent;
+    border-top: 5px solid {p.text_secondary};
+}}
+
+QSpinBox::down-arrow:hover, QDoubleSpinBox::down-arrow:hover {{
+    border-top-color: {p.text_primary};
+}}
+
+QSpinBox::down-arrow:disabled, QDoubleSpinBox::down-arrow:disabled {{
+    border-top-color: {p.text_muted};
 }}
 
 QComboBox QAbstractItemView {{
@@ -427,19 +505,33 @@ QCheckBox {{
     spacing: 8px;
     color: {p.text_primary};
     font-size: 13px;
+    background: transparent;
+}}
+
+QCheckBox:disabled {{
+    color: {p.text_muted};
 }}
 
 QCheckBox::indicator {{
     width: 18px;
     height: 18px;
     border-radius: 6px;
-    border: 1px solid {p.border_strong};
+    border: 1.5px solid {p.border_strong};
     background-color: {p.bg_surface};
 }}
 
-QCheckBox::indicator:checked {{
-    background-color: {p.accent_primary};
+QCheckBox::indicator:hover {{
     border-color: {p.accent_primary};
+}}
+
+QCheckBox::indicator:checked {{
+    background-color: {p.semantic_productive};
+    border: 1.5px solid {p.semantic_productive};
+}}
+
+QCheckBox::indicator:disabled {{
+    background-color: {p.bg_canvas};
+    border-color: {p.border_subtle};
 }}
 
 QTableWidget {{

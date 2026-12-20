@@ -193,6 +193,14 @@ class DarkFocusCard(QFrame):
         route_row.addLayout(right_col, 1)
         layout.addLayout(route_row)
 
+        self._context_label = QLabel("", self)
+        self._context_label.setWordWrap(True)
+        self._context_label.setStyleSheet(
+            "color: #D1D5DB; font-size: 11px; background: transparent;"
+        )
+        self._context_label.hide()
+        layout.addWidget(self._context_label)
+
         divider = QFrame(self)
         divider.setFixedHeight(1)
         divider.setStyleSheet("background-color: #2A2E36; border: none;")
@@ -239,6 +247,8 @@ class DarkFocusCard(QFrame):
             self._dur_val.setText("—")
             self._switches_val.setText("—")
             self._cont_val.setText("—")
+            self._context_label.clear()
+            self._context_label.hide()
             return
 
         app_name = state.active_application
@@ -255,6 +265,17 @@ class DarkFocusCard(QFrame):
         self._dur_val.setText(_fmt_duration(state.session_seconds))
         self._switches_val.setText(str(state.context_switches))
         self._cont_val.setText(state.continuity_label)
+        ctx_parts: list[str] = []
+        if state.current_activity:
+            ctx_parts.append(f"Activity: {state.current_activity}")
+        if state.current_website:
+            ctx_parts.append(f"Website: {state.current_website}")
+        if ctx_parts:
+            self._context_label.setText("  •  ".join(ctx_parts))
+            self._context_label.show()
+        else:
+            self._context_label.clear()
+            self._context_label.hide()
 
     def apply_theme(self, palette: ThemePalette) -> None:
         self._palette = palette

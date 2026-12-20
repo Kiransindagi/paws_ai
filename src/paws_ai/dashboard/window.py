@@ -13,7 +13,8 @@ from dataclasses import replace
 from datetime import date
 from typing import TYPE_CHECKING, Any, Protocol
 
-from PySide6.QtGui import QCloseEvent, QIcon
+from PySide6.QtCore import QTimer
+from PySide6.QtGui import QCloseEvent, QIcon, QShowEvent
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QMainWindow,
@@ -61,6 +62,7 @@ if TYPE_CHECKING:
     from paws_ai.intelligence.memory.service import SemanticMemoryService
     from paws_ai.intelligence.settings import LocalAISettings
     from paws_ai.intelligence.settings_store import LocalAISettingsStore
+    from paws_ai.monitoring.privacy.settings import PrivacySettingsStore
 
 ConfirmFn = Callable[[str, str], bool]
 
@@ -106,6 +108,7 @@ class DashboardWindow(QMainWindow):
         preferences_store: PetPreferencesStore | None = None,
         intelligence_store: LocalAISettingsStore | None = None,
         retention_store: RetentionSettingsStore | None = None,
+        privacy_store: PrivacySettingsStore | None = None,
         goal_store: DailyGoalStore | None = None,
         open_ai_settings: Callable[[], None] | None = None,
         detail_retention_hours: float = 24.0,
@@ -134,6 +137,7 @@ class DashboardWindow(QMainWindow):
         self._preferences_store = preferences_store
         self._intelligence_store = intelligence_store
         self._retention_store = retention_store
+        self._privacy_store = privacy_store
         self._goal_store = goal_store or DailyGoalStore()
         self._open_ai_settings_cb = open_ai_settings
         self._detail_retention_hours = detail_retention_hours
@@ -159,12 +163,21 @@ class DashboardWindow(QMainWindow):
         self._inference_status: object | None = None
         self._runtime_status: object | None = None
         self._palette: ThemePalette = DARK_THEME if theme == "dark" else LIGHT_THEME
+        self._pet_settings_loaded = False
+        self._privacy_settings_loaded = False
+        self._dirty_pages: set[int] = set()
+        self._last_render_day: date = self._selected_date
 
-        self._worker_manager = DashboardWorkerManager(self._data, self)
+        throttle_ms = 500 if os.environ.get("QT_QPA_PLATFORM") == "offscreen" else 1500
+        self._worker_manager = DashboardWorkerManager(self._data, self, throttle_ms=throttle_ms)
         self._worker_manager.on_snapshot_ready = self._on_snapshot_ready
         self._worker_manager.on_analytics_ready = self._on_analytics_ready
         self._worker_manager.on_timeline_ready = self._on_timeline_ready
         self._worker_manager.on_error = self._on_worker_error
+
+        self._live_refresh_timer = QTimer(self)
+        self._live_refresh_timer.setInterval(10_000)
+        self._live_refresh_timer.timeout.connect(self._on_live_refresh_tick)
 
         self._build_ui()
         self._expose_compat_refs()
@@ -229,7 +242,7 @@ class DashboardWindow(QMainWindow):
         outer.addLayout(main_col, 1)
 
         # Navigation & page actions
-        self._nav_rail.sidebar.currentRowChanged.connect(self._stack.setCurrentIndex)
+        self._nav_rail.sidebar.currentRowChanged.connect(self._on_page_changed)
         self._overview_page.navigate_requested.connect(self._nav_rail.sidebar.setCurrentRow)
         self._overview_page.date_selected.connect(self._on_date_selected)
         self._overview_page.goals_card.goal_added.connect(self._on_goal_added)
@@ -248,6 +261,7 @@ class DashboardWindow(QMainWindow):
         self._privacy_page.save_ai_requested.connect(self._save_ai_settings)
         self._privacy_page.open_provider_dialog_requested.connect(self._on_open_ai_settings)
         self._privacy_page.save_retention_requested.connect(self._save_retention)
+        self._privacy_page.save_privacy_requested.connect(self._save_privacy_settings)
         self._privacy_page.delete_all_requested.connect(self._delete_all_data)
 
     def _expose_compat_refs(self) -> None:
@@ -414,6 +428,15 @@ class DashboardWindow(QMainWindow):
     def _on_worker_error(self, message: str) -> None:
         self._priv_status.setText(message)
 
+    def _on_live_refresh_tick(self) -> None:
+        if (
+            os.environ.get("QT_QPA_PLATFORM") == "offscreen"
+            or not self.isVisible()
+            or not self._is_monitoring_enabled()
+        ):
+            return
+        self._worker_manager.refresh_snapshot(self._selected_date)
+
     def _on_activity_updated(self, *_args: object) -> None:
         self._worker_manager.refresh_snapshot(self._selected_date)
 
@@ -426,21 +449,31 @@ class DashboardWindow(QMainWindow):
     def _is_monitoring_enabled(self) -> bool:
         return bool(self._monitoring is not None and getattr(self._monitoring, "is_enabled", False))
 
-    def _render_all(self, day: date) -> None:
+    def _on_page_changed(self, index: int) -> None:
+        self._stack.setCurrentIndex(index)
+        if index in self._dirty_pages:
+            self._dirty_pages.discard(index)
+            self._render_page_by_index(index, self._last_render_day)
+
+    def _render_page_by_index(self, index: int, day: date) -> None:
+        if index == 0:
+            self._render_overview(day)
+        elif index == 1:
+            self._render_activity(day)
+        elif index == 2:
+            self._render_ai()
+        elif index == 3:
+            self._render_memory()
+        elif index == 4:
+            self._render_pet(force=not self._pet_settings_loaded)
+        elif index == 5:
+            self._render_privacy(force_form=not self._privacy_settings_loaded)
+        elif index == 6:
+            self._render_learning()
+
+    def _render_overview(self, day: date) -> None:
         mon_on = self._is_monitoring_enabled()
         day_snap = self._snapshot.today if self._snapshot is not None else None
-        date_text = day.strftime("%A, %B %d, %Y")
-        if day_snap is None or day_snap.active_seconds <= 0.0:
-            summary_text = "No activity recorded yet for this date."
-        else:
-            summary_text = (
-                f"{format_duration(day_snap.active_seconds)} active  •  "
-                f"{format_duration(day_snap.productive_seconds)} productive"
-            )
-        self._header.set_context(date_text, summary_text)
-        self._header.set_monitoring_state(mon_on)
-        self._nav_rail.set_monitoring_active(mon_on)
-
         goals = self._goal_store.load_goals(for_date=day)
         target_minutes = self._goal_store.focus_target_minutes()
         ai_banner = str(getattr(self._inference_status, "banner_message", "") or "")
@@ -458,12 +491,66 @@ class DashboardWindow(QMainWindow):
             learning=self._latest_learning,
             ai_banner_message=ai_banner,
         )
-        self._render_activity(day)
-        self._render_ai()
-        self._render_memory()
-        self._render_pet()
-        self._render_privacy()
-        self._render_learning()
+
+    def _update_header_ai_state(self) -> tuple[str, str]:
+        rt = self._runtime_status
+        inf = self._inference_status
+        if rt is not None and getattr(rt, "available", False):
+            badge = "Ready"
+            dot = "#15803D"
+        else:
+            badge = "Unavailable"
+            dot = "#D97706"
+
+        if inf is not None:
+            state = getattr(inf, "state", "unknown")
+            reason = getattr(inf, "reason", "")
+            inference_text = f"State: {state} — {reason}" if reason else f"State: {state}"
+            if state == "disabled":
+                self._header.set_ai_state("Rules Only", "#64748B")
+            elif state == "cloud_blocked":
+                self._header.set_ai_state("Cloud Blocked", "#D97706")
+            elif state in ("ready", "active"):
+                self._header.set_ai_state("AI Ready", "#15803D")
+            else:
+                self._header.set_ai_state(state.replace("_", " ").title(), "#D97706")
+        else:
+            inference_text = "Rules-only mode (no AI provider status reported)."
+            self._header.set_ai_state(badge, dot)
+        return badge, inference_text
+
+    def _render_all(self, day: date) -> None:
+        self._last_render_day = day
+        mon_on = self._is_monitoring_enabled()
+        day_snap = self._snapshot.today if self._snapshot is not None else None
+        date_text = day.strftime("%A, %B %d, %Y")
+        if day_snap is None or day_snap.active_seconds <= 0.0:
+            summary_text = "No activity recorded yet for this date."
+        else:
+            summary_text = (
+                f"{format_duration(day_snap.active_seconds)} active  •  "
+                f"{format_duration(day_snap.productive_seconds)} productive"
+            )
+        self._header.set_context(date_text, summary_text)
+        self._header.set_monitoring_state(mon_on)
+        self._nav_rail.set_monitoring_active(mon_on)
+
+        if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
+            self._dirty_pages.clear()
+            self._render_overview(day)
+            self._render_activity(day)
+            self._render_ai()
+            self._render_memory()
+            self._render_pet(force=not self._pet_settings_loaded)
+            self._render_privacy(force_form=not self._privacy_settings_loaded)
+            self._render_learning()
+            return
+
+        self._update_header_ai_state()
+        self._dirty_pages = {0, 1, 2, 3, 4, 5, 6}
+        current = self._stack.currentIndex()
+        self._dirty_pages.discard(current)
+        self._render_page_by_index(current, day)
 
     def _render_learning(self) -> None:
         self._learning_page.update_view(
@@ -494,31 +581,8 @@ class DashboardWindow(QMainWindow):
         )
 
     def _render_ai(self) -> None:
-        rt = self._runtime_status
+        badge, inference_text = self._update_header_ai_state()
         inf = self._inference_status
-        if rt is not None and getattr(rt, "available", False):
-            badge = "Ready"
-            dot = "#15803D"
-        else:
-            badge = "Unavailable"
-            dot = "#D97706"
-
-        if inf is not None:
-            state = getattr(inf, "state", "unknown")
-            reason = getattr(inf, "reason", "")
-            inference_text = f"State: {state} — {reason}" if reason else f"State: {state}"
-            if state == "disabled":
-                self._header.set_ai_state("Rules Only", "#64748B")
-            elif state == "cloud_blocked":
-                self._header.set_ai_state("Cloud Blocked", "#D97706")
-            elif state in ("ready", "active"):
-                self._header.set_ai_state("AI Ready", "#15803D")
-            else:
-                self._header.set_ai_state(state.replace("_", " ").title(), "#D97706")
-        else:
-            inference_text = "Rules-only mode (no AI provider status reported)."
-            self._header.set_ai_state(badge, dot)
-
         banner = str(getattr(inf, "banner_message", "") or "") if inf is not None else ""
         self._overview_page.set_ai_banner(banner)
         self._insights_page.update_provider_status(
@@ -542,11 +606,12 @@ class DashboardWindow(QMainWindow):
             self._latest_memory_records,
         )
 
-    def _render_pet(self) -> None:
-        if self._preferences_store is not None:
+    def _render_pet(self, *, force: bool = False) -> None:
+        if (force or not self._pet_settings_loaded) and self._preferences_store is not None:
             self._pet_page.load_preferences(self._preferences_store.load())
+            self._pet_settings_loaded = True
 
-    def _render_privacy(self) -> None:
+    def _render_privacy(self, *, force_form: bool = False) -> None:
         mon_on = self._is_monitoring_enabled()
         self._priv_monitoring.blockSignals(True)
         self._priv_monitoring.setChecked(mon_on)
@@ -554,14 +619,32 @@ class DashboardWindow(QMainWindow):
         self._priv_monitoring_status.setText(
             "Monitoring enabled" if mon_on else "Monitoring disabled"
         )
-        if self._intelligence_store is not None:
-            prefs = self._intelligence_store.load()
-            self._priv_ai.setChecked(prefs.local_ai_enabled)
-        if self._retention_store is not None:
-            ret = self._retention_store.load()
-            self._ret_detail.setValue(ret.detail_retention_hours)
-            self._ret_summary.setValue(ret.summary_retention_days)
+        if force_form or not self._privacy_settings_loaded:
+            if self._intelligence_store is not None:
+                prefs = self._intelligence_store.load()
+                self._priv_ai.setChecked(prefs.local_ai_enabled)
+            if self._retention_store is not None:
+                ret = self._retention_store.load()
+                self._ret_detail.setValue(ret.detail_retention_hours)
+                self._ret_summary.setValue(ret.summary_retention_days)
+            if self._privacy_store is not None:
+                priv = self._privacy_store.load()
+                self._privacy_page.priv_browser_uia.setChecked(priv.browser_uia_enabled)
+                self._privacy_page.excl_apps_input.setText(", ".join(priv.excluded_processes))
+                self._privacy_page.excl_domains_input.setText(", ".join(priv.excluded_domains))
+            self._privacy_settings_loaded = True
+        self._render_browser_status()
         self._render_diagnostics()
+
+    def _render_browser_status(self) -> None:
+        if self._privacy_page.priv_browser_uia.isChecked():
+            self._privacy_page.priv_browser_status.setText(
+                "Built-in detection: Windows API + UI Automation + local OCR"
+            )
+        else:
+            self._privacy_page.priv_browser_status.setText(
+                "Built-in detection: Window title + local OCR (UI Automation off)"
+            )
 
     def _render_diagnostics(self) -> None:
         health = self._monitoring_health
@@ -605,6 +688,11 @@ class DashboardWindow(QMainWindow):
         self._priv_monitoring_status.setText(
             "Monitoring enabled" if enabled else "Monitoring disabled"
         )
+        if enabled and os.environ.get("QT_QPA_PLATFORM") != "offscreen":
+            self._live_refresh_timer.start()
+        else:
+            self._live_refresh_timer.stop()
+        self._render_browser_status()
         self._worker_manager.refresh_snapshot(self._selected_date, force=True)
 
     def _on_monitoring_status_changed(self, health: object) -> None:
@@ -746,6 +834,42 @@ class DashboardWindow(QMainWindow):
             return
         self._ret_status.setText("Retention settings saved.")
 
+    def _save_privacy_settings(self) -> None:
+        if self._privacy_store is None:
+            self._privacy_page.excl_status.setText(
+                "Privacy settings store unavailable in this session."
+            )
+            return
+        from paws_ai.monitoring.privacy.settings import PrivacySettings
+
+        apps = tuple(
+            p.strip() for p in self._privacy_page.excl_apps_input.text().split(",") if p.strip()
+        )
+        domains = tuple(
+            d.strip().casefold().removeprefix("www.")
+            for d in self._privacy_page.excl_domains_input.text().split(",")
+            if d.strip()
+        )
+        current = self._privacy_store.load()
+        updated = replace(
+            current,
+            browser_uia_enabled=self._privacy_page.priv_browser_uia.isChecked(),
+            excluded_processes=apps,
+            excluded_domains=domains,
+        )
+        if not isinstance(updated, PrivacySettings):
+            return
+        try:
+            self._privacy_store.save(updated)
+        except OSError:
+            self._privacy_page.excl_status.setText("Could not save privacy controls.")
+            return
+        updater = getattr(self._monitoring, "update_privacy_settings", None)
+        if callable(updater):
+            updater(updated)
+        self._render_browser_status()
+        self._privacy_page.excl_status.setText("Privacy controls saved.")
+
     def _delete_selected_day(self) -> None:
         chosen = self._memory_page.selected_date()
         if chosen is None:
@@ -759,7 +883,7 @@ class DashboardWindow(QMainWindow):
             return
         self._data.delete_day(chosen)
         self._mem_status.setText(f"Deleted data for {chosen.isoformat()}.")
-        self._load_sync(self._selected_date)
+        self._refresh_after_mutation()
 
     def _on_semantic_memory_toggled(self, enabled: bool) -> None:
         if self._intelligence_store is None:
@@ -794,7 +918,7 @@ class DashboardWindow(QMainWindow):
         self._memory_page.sem_action_status.setText(
             "Deleted selected semantic memory." if deleted else "Memory record not found."
         )
-        self._load_sync(self._selected_date)
+        self._refresh_after_mutation()
 
     def _clear_all_memories(self) -> None:
         if self._memory_service is None:
@@ -807,7 +931,7 @@ class DashboardWindow(QMainWindow):
             return
         removed = self._memory_service.clear_all_memories()
         self._memory_page.sem_action_status.setText(f"Cleared {removed} semantic memory record(s).")
-        self._load_sync(self._selected_date)
+        self._refresh_after_mutation()
 
     def _delete_all_data(self) -> None:
         if not self._confirm(
@@ -819,7 +943,19 @@ class DashboardWindow(QMainWindow):
         counts = self._data.delete_all_local_data()
         total = sum(counts.values()) if isinstance(counts, dict) else 0
         self._priv_status.setText(f"Deleted {total} local record(s).")
-        self._load_sync(self._selected_date)
+        self._refresh_after_mutation()
+
+    def _refresh_after_mutation(self) -> None:
+        if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
+            self._load_sync(self._selected_date)
+        else:
+            self._worker_manager.refresh_snapshot(self._selected_date, force=True)
+
+    def showEvent(self, event: QShowEvent) -> None:  # noqa: N802
+        self._worker_manager.resume()
+        if self._is_monitoring_enabled() and os.environ.get("QT_QPA_PLATFORM") != "offscreen":
+            self._live_refresh_timer.start()
+        super().showEvent(event)
 
     def _default_confirm(self, title: str, text: str) -> bool:
         result = QMessageBox.question(
@@ -832,6 +968,7 @@ class DashboardWindow(QMainWindow):
         return result == QMessageBox.StandardButton.Yes
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
+        self._live_refresh_timer.stop()
         self._worker_manager.shutdown()
         super().closeEvent(event)
 

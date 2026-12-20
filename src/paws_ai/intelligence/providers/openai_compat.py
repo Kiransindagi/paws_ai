@@ -8,6 +8,7 @@ extra SDK dependencies.
 from __future__ import annotations
 
 import http.client
+import ipaddress
 import json
 import logging
 import re
@@ -39,14 +40,34 @@ from paws_ai.intelligence.providers.base import (
 
 logger = logging.getLogger(__name__)
 
-_RESPONSE_LIMIT_BYTES = 2 * 1024 * 1024
+_RESPONSE_LIMIT_BYTES = 12 * 1024 * 1024
 _FENCE_RE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.DOTALL | re.IGNORECASE)
+_USER_AGENT = "PAWS-AI/0.2"
 
 DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
+DEFAULT_GROQ_BASE_URL = "https://api.groq.com/openai/v1"
+DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_LMSTUDIO_BASE_URL = "http://127.0.0.1:1234/v1"
 DEFAULT_LLAMACPP_BASE_URL = "http://127.0.0.1:8080/v1"
 DEFAULT_CUSTOM_OPENAI_BASE_URL = "http://127.0.0.1:8000/v1"
+
+
+def is_local_endpoint_url(base_url: str) -> bool:
+    """Return True if ``base_url`` points to localhost or a private LAN host."""
+    raw = (base_url or "").strip()
+    if not raw:
+        return True
+    if "://" not in raw and _BARE_HOST_PORT_RE.fullmatch(raw):
+        raw = f"http://{raw}"
+    host = (urlparse(raw).hostname or "").strip().lower().rstrip(".")
+    if not host or host == "localhost" or host.endswith(".local"):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return bool(ip.is_loopback or ip.is_private or ip.is_unspecified or ip.is_link_local)
 
 
 _BARE_HOST_PORT_RE = re.compile(r"^(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+)(:\d+)?(/.*)?$")
@@ -224,6 +245,7 @@ class OpenAICompatibleProvider:
         availability_timeout_seconds: float = 3.0,
         inference_timeout_seconds: float = 45.0,
         send_response_format: bool = True,
+        extra_headers: Mapping[str, str] | None = None,
     ) -> None:
         if not isinstance(provider_id, str) or not provider_id.strip():
             raise ValueError("provider_id must be a non-empty string.")
@@ -239,6 +261,7 @@ class OpenAICompatibleProvider:
         self._availability_timeout_seconds = availability_timeout_seconds
         self._inference_timeout_seconds = inference_timeout_seconds
         self._send_response_format = send_response_format
+        self._extra_headers: dict[str, str] = dict(extra_headers) if extra_headers else {}
         self._active_connection: http.client.HTTPConnection | None = None
         self._connection_lock = threading.Lock()
         self._cancel_generation = 0
@@ -525,7 +548,12 @@ class OpenAICompatibleProvider:
                     f"Request to '{self._provider_id}' was cancelled.",
                     provider_id=self._provider_id,
                 )
-            headers = {"Accept": "application/json"}
+            headers = {
+                "Accept": "application/json",
+                "User-Agent": _USER_AGENT,
+            }
+            if self._extra_headers:
+                headers.update(self._extra_headers)
             if api_key:
                 headers["Authorization"] = f"Bearer {api_key}"
             if body is not None:
@@ -614,7 +642,7 @@ def create_openai_provider(
     base_url: str = DEFAULT_OPENAI_BASE_URL,
     api_key: str | None = None,
     api_key_provider: Callable[[], str | None] | None = None,
-    availability_timeout_seconds: float = 3.0,
+    availability_timeout_seconds: float = 10.0,
     inference_timeout_seconds: float = 45.0,
 ) -> OpenAICompatibleProvider:
     """Create the OpenAI cloud API provider."""
@@ -642,7 +670,7 @@ def create_nvidia_provider(
     base_url: str = DEFAULT_NVIDIA_BASE_URL,
     api_key: str | None = None,
     api_key_provider: Callable[[], str | None] | None = None,
-    availability_timeout_seconds: float = 3.0,
+    availability_timeout_seconds: float = 10.0,
     inference_timeout_seconds: float = 45.0,
 ) -> OpenAICompatibleProvider:
     """Create the NVIDIA NIM OpenAI-compatible cloud provider."""
@@ -662,6 +690,63 @@ def create_nvidia_provider(
         api_key_provider=api_key_provider,
         availability_timeout_seconds=availability_timeout_seconds,
         inference_timeout_seconds=inference_timeout_seconds,
+    )
+
+
+def create_groq_provider(
+    *,
+    base_url: str = DEFAULT_GROQ_BASE_URL,
+    api_key: str | None = None,
+    api_key_provider: Callable[[], str | None] | None = None,
+    availability_timeout_seconds: float = 10.0,
+    inference_timeout_seconds: float = 45.0,
+) -> OpenAICompatibleProvider:
+    """Create the Groq OpenAI-compatible cloud provider (offers a free tier)."""
+    return OpenAICompatibleProvider(
+        "groq",
+        base_url,
+        ProviderCapabilities(
+            text_generation=True,
+            structured_json=True,
+            embeddings=False,
+            model_inventory=True,
+            model_delete=False,
+            local_execution=False,
+            requires_api_key=True,
+        ),
+        api_key=api_key,
+        api_key_provider=api_key_provider,
+        availability_timeout_seconds=availability_timeout_seconds,
+        inference_timeout_seconds=inference_timeout_seconds,
+    )
+
+
+def create_openrouter_provider(
+    *,
+    base_url: str = DEFAULT_OPENROUTER_BASE_URL,
+    api_key: str | None = None,
+    api_key_provider: Callable[[], str | None] | None = None,
+    availability_timeout_seconds: float = 10.0,
+    inference_timeout_seconds: float = 45.0,
+) -> OpenAICompatibleProvider:
+    """Create the OpenRouter OpenAI-compatible cloud provider (offers free models)."""
+    return OpenAICompatibleProvider(
+        "openrouter",
+        base_url,
+        ProviderCapabilities(
+            text_generation=True,
+            structured_json=True,
+            embeddings=False,
+            model_inventory=True,
+            model_delete=False,
+            local_execution=False,
+            requires_api_key=True,
+        ),
+        api_key=api_key,
+        api_key_provider=api_key_provider,
+        availability_timeout_seconds=availability_timeout_seconds,
+        inference_timeout_seconds=inference_timeout_seconds,
+        extra_headers={"X-Title": "PAWS AI"},
     )
 
 
@@ -758,14 +843,19 @@ def create_custom_openai_provider(
 
 __all__ = [
     "DEFAULT_CUSTOM_OPENAI_BASE_URL",
+    "DEFAULT_GROQ_BASE_URL",
     "DEFAULT_LLAMACPP_BASE_URL",
     "DEFAULT_LMSTUDIO_BASE_URL",
     "DEFAULT_NVIDIA_BASE_URL",
     "DEFAULT_OPENAI_BASE_URL",
+    "DEFAULT_OPENROUTER_BASE_URL",
     "OpenAICompatibleProvider",
     "create_custom_openai_provider",
-    "create_lmstudio_provider",
+    "create_groq_provider",
     "create_llamacpp_provider",
+    "create_lmstudio_provider",
     "create_nvidia_provider",
     "create_openai_provider",
+    "create_openrouter_provider",
+    "is_local_endpoint_url",
 ]

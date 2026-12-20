@@ -32,6 +32,10 @@ from paws_ai.intelligence.settings import LocalAISettings, resolve_local_ai_sett
 from paws_ai.intelligence.settings_dialog import LocalAISettingsDialog
 from paws_ai.intelligence.settings_store import LocalAISettingsStore
 from paws_ai.intelligence.summaries.builder import build_summary_with_optional_ai
+from paws_ai.monitoring.privacy.settings import (
+    PrivacySettingsStore,
+    resolve_privacy_settings,
+)
 from paws_ai.monitoring.service import ActivityMonitoringController
 from paws_ai.pet.preferences_store import PetPreferencesStore
 from paws_ai.pet.settings_dialog import PetSettingsDialog
@@ -145,6 +149,7 @@ def _run_app(_instance_guard: SingleInstanceGuard) -> int:
     preferences_store = PetPreferencesStore()
     intelligence_settings_store = LocalAISettingsStore()
     retention_settings_store = RetentionSettingsStore()
+    privacy_settings_store = PrivacySettingsStore()
     try:
         preferences = preferences_store.load()
         intelligence_preferences = resolve_local_ai_settings(
@@ -218,6 +223,10 @@ def _run_app(_instance_guard: SingleInstanceGuard) -> int:
             memory_service=memory_service,
         ),
         cancel_active_work=_cancel_active_summary_requests,
+        privacy_settings_provider=lambda: resolve_privacy_settings(
+            settings,
+            privacy_settings_store.load(),
+        ),
     )
     monitoring.observation_saved.connect(intelligence.submit_observation)
     monitoring.monitoring_changed.connect(intelligence.set_monitoring_enabled)
@@ -256,10 +265,32 @@ def _run_app(_instance_guard: SingleInstanceGuard) -> int:
     def show_local_ai_settings() -> None:
         from paws_ai.intelligence.providers.registry import ProviderStatusReport
 
+        dialog_holder: dict[str, LocalAISettingsDialog | None] = {"dialog": None}
+
+        class _DialogOverlayCredentialStore:
+            """Use unsaved API key typed into the dialog during Test Connection only."""
+
+            def get(self, provider_id: str) -> str | None:
+                dlg = dialog_holder["dialog"]
+                if dlg is not None:
+                    snap_provider, typed, clear_req = dlg._pending_test_key
+                    if provider_id == snap_provider:
+                        if typed:
+                            return typed
+                        if clear_req:
+                            return None
+                return credential_store.get(provider_id)
+
+            def set(self, provider_id: str, secret: str) -> None:
+                credential_store.set(provider_id, secret)
+
+            def delete(self, provider_id: str) -> None:
+                credential_store.delete(provider_id)
+
         def _test_connection(candidate: LocalAISettings) -> ProviderStatusReport:
             temp_manager = build_provider_manager(
                 candidate,
-                credential_store=credential_store,
+                credential_store=_DialogOverlayCredentialStore(),
             )
             return test_provider_connection(
                 temp_manager,
@@ -274,9 +305,15 @@ def _run_app(_instance_guard: SingleInstanceGuard) -> int:
             credential_store=credential_store,
             connection_tester=_test_connection,
         )
+        dialog_holder["dialog"] = dialog
         intelligence.runtime_status_changed.connect(dialog.update_runtime_status)
-        intelligence.refresh_runtime()
-        if dialog.exec() != QDialog.DialogCode.Accepted:
+        try:
+            intelligence.refresh_runtime()
+            accepted = dialog.exec() == QDialog.DialogCode.Accepted
+        finally:
+            with contextlib.suppress(RuntimeError, TypeError):
+                intelligence.runtime_status_changed.disconnect(dialog.update_runtime_status)
+        if not accepted:
             return
         cred_ok, cred_message = dialog.apply_credential_changes()
         if not cred_ok:
@@ -295,6 +332,7 @@ def _run_app(_instance_guard: SingleInstanceGuard) -> int:
             )
             return
         intelligence.update_preferences(updated_preferences)
+        intelligence.refresh_runtime()
 
     dashboard_holder: dict[str, DashboardWindow | None] = {"window": None}
 
@@ -313,6 +351,7 @@ def _run_app(_instance_guard: SingleInstanceGuard) -> int:
                 preferences_store=preferences_store,
                 intelligence_store=intelligence_settings_store,
                 retention_store=retention_settings_store,
+                privacy_store=privacy_settings_store,
                 open_ai_settings=show_local_ai_settings,
                 detail_retention_hours=settings.detail_retention_hours,
                 summary_retention_days=settings.summary_retention_days,

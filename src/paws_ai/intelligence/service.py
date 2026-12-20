@@ -54,6 +54,7 @@ from paws_ai.intelligence.providers.resources import (
     HardwareSnapshot,
     assess_local_model_suitability,
     available_system_memory_bytes,
+    detect_hardware,
 )
 from paws_ai.intelligence.settings import LocalAISettings
 from paws_ai.monitoring.models import ActivityObservation
@@ -230,6 +231,17 @@ class ActivityIntelligenceController(QObject):
             self._inference_status = updated
         self.inference_status_changed.emit(updated)
 
+    def _detect_local_hardware(self) -> HardwareSnapshot:
+        if self._memory_probe is available_system_memory_bytes:
+            return detect_hardware(include_gpu=True)
+        return HardwareSnapshot(
+            total_ram_bytes=None,
+            available_ram_bytes=self._memory_probe(),
+        )
+
+    def _is_model_loaded(self, model_name: str, status: RuntimeStatus) -> bool:
+        return any(loaded.name == model_name for loaded in status.loaded_models)
+
     def _sync_inference_readiness(
         self,
         preferences: LocalAISettings,
@@ -319,18 +331,46 @@ class ActivityIntelligenceController(QObject):
                 last_skip_reason="model_missing",
             )
             return
+        if self._is_model_loaded(model.name, status):
+            self._set_inference_status(
+                state="ready",
+                reason=f"Ready — '{model.name}' is already loaded in Ollama.",
+                model_name=model.name,
+                provider_available=True,
+                model_loaded=True,
+            )
+            return
+        hardware = self._detect_local_hardware()
         suitability = assess_local_model_suitability(
             ModelInfo(name=model.name, size_bytes=model.size_bytes, local=True),
-            HardwareSnapshot(
-                total_ram_bytes=None,
-                available_ram_bytes=self._memory_probe(),
-            ),
+            hardware,
             safety_reserve_bytes=_MODEL_MEMORY_RESERVE_BYTES,
         )
         if not suitability.eligible:
+            reason = suitability.reason
+            smaller_fit = next(
+                (
+                    candidate.name
+                    for candidate in sorted(status.models, key=lambda m: m.size_bytes or 0)
+                    if candidate.name != model.name
+                    and assess_local_model_suitability(
+                        ModelInfo(name=candidate.name, size_bytes=candidate.size_bytes, local=True),
+                        hardware,
+                        safety_reserve_bytes=_MODEL_MEMORY_RESERVE_BYTES,
+                    ).eligible
+                ),
+                None,
+            )
+            if smaller_fit:
+                reason += f" Smaller installed model available: '{smaller_fit}'."
+            else:
+                reason += (
+                    " Tip: switch to a free cloud provider (Gemini, Groq, or OpenRouter) "
+                    "in AI provider settings."
+                )
             self._set_inference_status(
                 state="insufficient_memory",
-                reason=suitability.reason,
+                reason=reason,
                 model_name=model.name,
                 provider_available=True,
                 last_skip_reason=suitability.reason_code,
@@ -434,6 +474,7 @@ class ActivityIntelligenceController(QObject):
             self._provider.cancel_current_request()
             if self._provider_manager is not None:
                 self._provider_manager.cancel_current_request()
+            self._refresh_requested.set()
         if (
             previous.confidence_threshold != preferences.confidence_threshold
             or previous.activity_insights_enabled != preferences.activity_insights_enabled
@@ -478,7 +519,15 @@ class ActivityIntelligenceController(QObject):
             if (
                 prefs_now.local_ai_enabled
                 and monotonic_now >= self._next_recovery_check_at
-                and self.inference_status.state in {"unavailable", "failed", "circuit_open"}
+                and self.inference_status.state
+                in {
+                    "unavailable",
+                    "failed",
+                    "circuit_open",
+                    "insufficient_memory",
+                    "model_missing",
+                    "auth_failed",
+                }
             ):
                 self._next_recovery_check_at = monotonic_now + _RECOVERY_CHECK_INTERVAL_SECONDS
                 self._refresh_runtime_status()
@@ -628,6 +677,8 @@ class ActivityIntelligenceController(QObject):
                 secondary_category=result.secondary_category,
                 learning_mode=result.learning_mode,
                 topic=result.topic,
+                domain=result.domain or observation.domain,
+                activity_label=result.activity_label,
             )
         except (OSError, sqlite3.Error, ValueError) as error:
             logger.exception(
@@ -908,12 +959,12 @@ class ActivityIntelligenceController(QObject):
             return fallback
 
     def _has_memory_headroom(self, model: LocalModel) -> bool:
+        if self._is_model_loaded(model.name, self.runtime_status):
+            self._memory_warning_reported = False
+            return True
         suitability = assess_local_model_suitability(
             ModelInfo(name=model.name, size_bytes=model.size_bytes, local=True),
-            HardwareSnapshot(
-                total_ram_bytes=None,
-                available_ram_bytes=self._memory_probe(),
-            ),
+            self._detect_local_hardware(),
             safety_reserve_bytes=_MODEL_MEMORY_RESERVE_BYTES,
         )
         if suitability.eligible:
@@ -1034,6 +1085,8 @@ class ActivityIntelligenceController(QObject):
         source = "\0".join(
             (
                 observation.application.casefold(),
+                observation.domain.casefold(),
+                observation.page_title.casefold(),
                 observation.window_title.casefold(),
                 (observation.ocr_text or "").casefold(),
                 str(observation.is_idle),

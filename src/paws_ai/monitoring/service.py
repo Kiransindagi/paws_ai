@@ -14,6 +14,7 @@ from paws_ai.core.diagnostics import log_monitor_stage
 from paws_ai.intelligence.summaries.builder import build_daily_summary
 from paws_ai.monitoring.models import ActivityObservation, MonitoringHealth
 from paws_ai.monitoring.pipeline import ActivityPipeline
+from paws_ai.monitoring.privacy.settings import PrivacySettings
 from paws_ai.storage.database import ActivityStore
 from paws_ai.storage.retention import RetentionManager, SummaryGenerator
 
@@ -22,7 +23,13 @@ logger = logging.getLogger(__name__)
 PipelineFactory = Callable[[Settings], ActivityPipeline]
 
 
-def create_default_pipeline(settings: Settings) -> ActivityPipeline:
+def create_default_pipeline(
+    settings: Settings,
+    *,
+    privacy_settings: PrivacySettings | None = None,
+) -> ActivityPipeline:
+    from paws_ai.monitoring.browser.detector import BrowserContextDetector
+    from paws_ai.monitoring.browser.uia import WindowsUIABrowserReader
     from paws_ai.monitoring.capture.idle import WindowsIdleDetector
     from paws_ai.monitoring.capture.screen import MSSScreenCapture
     from paws_ai.monitoring.capture.vision import OpenCVScreenChangeDetector
@@ -32,15 +39,35 @@ def create_default_pipeline(settings: Settings) -> ActivityPipeline:
     from paws_ai.monitoring.privacy.exclusions import ExclusionPolicy
     from paws_ai.monitoring.scheduler import CaptureScheduler
 
+    priv = privacy_settings or PrivacySettings(
+        excluded_processes=settings.excluded_processes,
+        excluded_domains=getattr(settings, "excluded_domains", ()),
+    )
+    uia_reader = WindowsUIABrowserReader() if priv.browser_uia_enabled else None
+    browser_detector = BrowserContextDetector(
+        uia_reader=uia_reader,
+        share_url_path=priv.browser_share_url_path,
+    )
+    excluded_processes = (
+        *settings.excluded_processes,
+        *priv.excluded_processes,
+    )
+    excluded_domains = (
+        *getattr(settings, "excluded_domains", ()),
+        *priv.excluded_domains,
+    )
+
     return ActivityPipeline(
-        window_provider=WindowsForegroundWindowProvider(),
+        window_provider=WindowsForegroundWindowProvider(browser_detector=browser_detector),
         idle_detector=WindowsIdleDetector(),
         capture=MSSScreenCapture(),
         change_detector=OpenCVScreenChangeDetector(),
         ocr=OCRProcessor(SubprocessOCRRecognizer()),
         exclusion_policy=ExclusionPolicy(
-            settings.excluded_processes,
+            excluded_processes,
             settings.sensitive_title_terms,
+            excluded_domains,
+            suppress_email_ocr=priv.suppress_email_ocr,
         ),
         scheduler=CaptureScheduler(
             settings.capture_interval_seconds,
@@ -67,6 +94,7 @@ class ActivityMonitoringController(QObject):
         pipeline_factory: PipelineFactory = create_default_pipeline,
         summary_generator: SummaryGenerator | None = None,
         cancel_active_work: Callable[[], None] | None = None,
+        privacy_settings_provider: Callable[[], PrivacySettings] | None = None,
     ) -> None:
         super().__init__(parent)
         self._settings = settings
@@ -79,6 +107,8 @@ class ActivityMonitoringController(QObject):
         )
         self._pipeline_factory = pipeline_factory
         self._cancel_active_work = cancel_active_work
+        self._privacy_settings_provider = privacy_settings_provider
+        self._pipeline_reload_requested = threading.Event()
         self._state_lock = threading.Lock()
         self._requested = threading.Event()
         self._stop_requested = threading.Event()
@@ -183,6 +213,22 @@ class ActivityMonitoringController(QObject):
                 return
             if self._thread.ident is None:
                 self._thread.start()
+
+    def _current_privacy_settings(self) -> PrivacySettings:
+        if self._privacy_settings_provider is not None:
+            try:
+                return self._privacy_settings_provider()
+            except Exception:
+                logger.warning("Could not read privacy settings; using defaults.")
+        return PrivacySettings(
+            excluded_processes=self._settings.excluded_processes,
+            excluded_domains=getattr(self._settings, "excluded_domains", ()),
+        )
+
+    def update_privacy_settings(self, _privacy_settings: PrivacySettings) -> None:
+        """Apply updated privacy/detection controls without spawning duplicate sessions."""
+        self._pipeline_reload_requested.set()
+        self._wake.set()
 
     def set_enabled(self, enabled: bool) -> None:
         if enabled and sys.platform != "win32":
@@ -377,8 +423,19 @@ class ActivityMonitoringController(QObject):
             stage = "pipeline_initialization"
             stage_started_at = time.perf_counter()
             try:
+                if self._pipeline_reload_requested.is_set() and pipeline is not None:
+                    self._pipeline_reload_requested.clear()
+                    pipeline.close()
+                    pipeline = None
+                    self._active_pipeline = None
                 if pipeline is None:
-                    pipeline = self._pipeline_factory(self._settings)
+                    if self._pipeline_factory is create_default_pipeline:
+                        pipeline = create_default_pipeline(
+                            self._settings,
+                            privacy_settings=self._current_privacy_settings(),
+                        )
+                    else:
+                        pipeline = self._pipeline_factory(self._settings)
                     self._active_pipeline = pipeline
                     starter = getattr(pipeline, "start", None)
                     if callable(starter):

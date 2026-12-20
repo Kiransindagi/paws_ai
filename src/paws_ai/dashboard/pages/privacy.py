@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from importlib import metadata as importlib_metadata
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
@@ -11,6 +13,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QPushButton,
     QScrollArea,
     QVBoxLayout,
@@ -27,12 +30,20 @@ from paws_ai.storage.retention_settings import (
 )
 
 
+def _app_version() -> str:
+    try:
+        return importlib_metadata.version("paws-ai")
+    except importlib_metadata.PackageNotFoundError:
+        return "0.2.0.dev0"
+
+
 class PrivacyPage(QScrollArea):
     """Transparent privacy controls, monitoring consent, retention, and diagnostics."""
 
     save_ai_requested = Signal()
     open_provider_dialog_requested = Signal()
     save_retention_requested = Signal()
+    save_privacy_requested = Signal()
     delete_all_requested = Signal()
 
     def __init__(
@@ -136,6 +147,43 @@ class PrivacyPage(QScrollArea):
         ret_card.body_layout.addWidget(excl_label)
         layout.addWidget(ret_card)
 
+        # ── Built-In Screen & Browser Detection ──
+        browser_card = SurfaceCard(content, padding=20)
+        browser_card.add_header(
+            "Built-In Screen & Browser Detection",
+            "Runs inside PAWS AI — no browser extension required. Exclusions apply locally.",
+        )
+        self.priv_browser_uia = QCheckBox(
+            "Detect active browser website via built-in Windows UI Automation",
+            browser_card,
+        )
+        self.priv_browser_uia.setChecked(True)
+        self.priv_browser_status = QLabel(
+            "Built-in detection: Windows API + UI Automation + local OCR",
+            browser_card,
+        )
+        self.priv_browser_status.setObjectName("mutedText")
+        excl_form = QFormLayout()
+        self.excl_apps_input = QLineEdit(browser_card)
+        self.excl_apps_input.setPlaceholderText("e.g. keepassxc.exe, banking_app.exe")
+        self.excl_domains_input = QLineEdit(browser_card)
+        self.excl_domains_input.setPlaceholderText("e.g. bank.example.com, private.example.org")
+        excl_form.addRow("Excluded apps", self.excl_apps_input)
+        excl_form.addRow("Excluded domains", self.excl_domains_input)
+        save_priv_row = QHBoxLayout()
+        save_priv_btn = QPushButton("Save Privacy Controls", browser_card)
+        save_priv_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        save_priv_btn.clicked.connect(self.save_privacy_requested.emit)
+        self.excl_status = QLabel("", browser_card)
+        self.excl_status.setObjectName("bodyText")
+        save_priv_row.addWidget(save_priv_btn)
+        save_priv_row.addWidget(self.excl_status, 1)
+        browser_card.body_layout.addWidget(self.priv_browser_uia)
+        browser_card.body_layout.addWidget(self.priv_browser_status)
+        browser_card.body_layout.addLayout(excl_form)
+        browser_card.body_layout.addLayout(save_priv_row)
+        layout.addWidget(browser_card)
+
         # ── Collapsed Technical Diagnostics Accordion ──
         self.diag_accordion = CollapsibleCard(
             "System && Monitoring Diagnostics",
@@ -203,7 +251,7 @@ class PrivacyPage(QScrollArea):
 
         about_col = QVBoxLayout()
         about_col.setSpacing(2)
-        about_title = QLabel("PAWS AI  •  v0.1.0", about_card)
+        about_title = QLabel(f"PAWS AI  •  v{_app_version()}", about_card)
         about_title.setObjectName("cardTitle")
         about_desc = QLabel(
             "Local-first Windows desktop companion combining a 3D pet, opt-in activity "

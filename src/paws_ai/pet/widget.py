@@ -14,7 +14,7 @@ from PySide6.QtGui import (
     QScreen,
     QShowEvent,
 )
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QApplication, QWidget
 
 from paws_ai.core.paths import pet_model_path
 from paws_ai.pet.behavior import BehaviorController, PetBehavior
@@ -63,6 +63,7 @@ class PetWidget(QWidget):
             | Qt.WindowType.Tool
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setMouseTracking(True)
 
         self._renderer = self._create_renderer()
@@ -70,12 +71,10 @@ class PetWidget(QWidget):
         self._movement_timer = QTimer(self)
         self._movement_timer.setInterval(movement_interval_ms)
         self._movement_timer.timeout.connect(self._step)
-        self._movement_timer.start()
 
         self._animation_timer = QTimer(self)
         self._animation_timer.setInterval(80)
-        self._animation_timer.timeout.connect(self._render_pose)
-        self._animation_timer.start()
+        self._animation_timer.timeout.connect(self._on_animation_tick)
 
         self._place_initially()
         self._render_pose()
@@ -166,7 +165,9 @@ class PetWidget(QWidget):
                 super().setVisible(True)
             return
         self._desired_visible = True
-        super().setVisible(True)
+        if getattr(self._renderer, "is_model_loaded", True):
+            super().setVisible(True)
+            self._render_pose()
 
     def toggle_visibility(self) -> bool:
         """Toggle pet visibility safely without leaving an empty popup visible."""
@@ -308,6 +309,9 @@ class PetWidget(QWidget):
 
     def _step(self) -> None:
         now = time.monotonic()
+        if QApplication.activeModalWidget() is not None:
+            self._last_motion_at = now
+            return
         elapsed = min(now - self._last_motion_at, 0.1)
         self._last_motion_at = now
         behavior = self._behavior_controller.update(now)
@@ -329,16 +333,18 @@ class PetWidget(QWidget):
 
         step_distance = self._walk_speed * elapsed
         if distance <= step_distance:
-            self.move(self._clamp_position(self._target))
+            next_pos = self._clamp_position(self._target)
+            if next_pos != current:
+                self.move(next_pos)
             return
-        self.move(
-            self._clamp_position(
-                QPoint(
-                    current.x() + round(delta_x * step_distance / distance),
-                    current.y() + round(delta_y * step_distance / distance),
-                )
+        next_pos = self._clamp_position(
+            QPoint(
+                current.x() + round(delta_x * step_distance / distance),
+                current.y() + round(delta_y * step_distance / distance),
             )
         )
+        if next_pos != current:
+            self.move(next_pos)
 
     def _cursor_approach_target(self, now: float) -> QPoint | None:
         if not self._preferences.cursor_interaction_enabled:
@@ -357,6 +363,11 @@ class PetWidget(QWidget):
         ):
             return None
         return cursor - QPoint(self.width() // 2, self.height() // 2)
+
+    def _on_animation_tick(self) -> None:
+        if not self.isVisible() or QApplication.activeModalWidget() is not None:
+            return
+        self._render_pose()
 
     def _render_pose(self) -> None:
         direction = 1 if self._target.x() >= self.x() else -1

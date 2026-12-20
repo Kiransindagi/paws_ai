@@ -1,11 +1,12 @@
 import logging
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Protocol
 
 from paws_ai.core.diagnostics import log_monitor_stage, run_monitor_stage
+from paws_ai.monitoring.browser.models import extract_domain_from_ocr_text
 from paws_ai.monitoring.models import ActivityObservation, CapturedFrame, OCRResult, WindowContext
 from paws_ai.monitoring.privacy.exclusions import ExclusionPolicy
 from paws_ai.monitoring.scheduler import CaptureScheduler
@@ -75,6 +76,7 @@ class ActivityPipeline:
         self._now = now or (lambda: datetime.now().astimezone())
         self._monotonic = monotonic
         self._last_poll_at: float | None = None
+        self._last_context_key: tuple[str, int | None, str, str] | None = None
         self.last_capture_ms: float = 0.0
         self.last_ocr_ms: float = 0.0
 
@@ -182,6 +184,52 @@ class ActivityPipeline:
                 observation,
                 self._scheduler.record_result(False, user_idle=True),
             )
+        context_key = (
+            window.process_name.casefold(),
+            window.window_handle,
+            (window.page_title or window.window_title).casefold(),
+            window.domain.casefold(),
+        )
+        context_changed = (
+            self._last_context_key is not None and context_key != self._last_context_key
+        )
+        self._last_context_key = context_key
+
+        suppress_fn = getattr(type(self._exclusion_policy), "suppress_ocr_reason", None)
+        suppress_ocr_reason = (
+            suppress_fn(self._exclusion_policy, window) if callable(suppress_fn) else None
+        )
+        if suppress_ocr_reason is not None:
+            log_monitor_stage(
+                logger,
+                "capture",
+                True,
+                error_category="skipped_privacy_ocr",
+            )
+            log_monitor_stage(
+                logger,
+                "ocr",
+                True,
+                error_category="skipped_privacy_ocr",
+            )
+            observation = self._observation(
+                window,
+                elapsed,
+                is_idle=False,
+                screen_changed=context_changed,
+                ocr_result=OCRResult(text=None, confidence=0.0, suppressed_sensitive_content=True),
+            )
+            log_monitor_stage(
+                logger,
+                "observation_generation",
+                True,
+                observation_count=1,
+                processing_duration_ms=(time.perf_counter() - poll_started_at) * 1000,
+            )
+            return PollResult(
+                observation,
+                self._scheduler.record_result(context_changed, user_idle=False),
+            )
         if is_cancelled():
             log_monitor_stage(
                 logger,
@@ -220,7 +268,7 @@ class ActivityPipeline:
             lambda: self._change_detector.has_significant_change(frame),
         )
         ocr_result: OCRResult | None = None
-        if screen_changed:
+        if screen_changed or context_changed:
             if is_cancelled():
                 log_monitor_stage(
                     logger,
@@ -268,11 +316,48 @@ class ActivityPipeline:
             )
             return PollResult(None, self._scheduler.next_interval_seconds)
 
+        if (
+            not window.domain
+            and ocr_result is not None
+            and not ocr_result.suppressed_sensitive_content
+            and ocr_result.text
+        ):
+            ocr_domain = extract_domain_from_ocr_text(ocr_result.text)
+            if ocr_domain:
+                is_excl_fn = getattr(type(self._exclusion_policy), "is_domain_excluded", None)
+                if callable(is_excl_fn) and is_excl_fn(self._exclusion_policy, ocr_domain):
+                    interval = self._scheduler.record_result(
+                        screen_changed=True,
+                        user_idle=is_idle or window.is_locked,
+                    )
+                    log_monitor_stage(
+                        logger,
+                        "observation_generation",
+                        False,
+                        error_category="excluded_domain_ocr",
+                        processing_duration_ms=(time.perf_counter() - poll_started_at) * 1000,
+                    )
+                    return PollResult(None, interval)
+                window = replace(
+                    window,
+                    domain=ocr_domain,
+                    browser_context_source=window.browser_context_source or "screen_ocr",
+                )
+                suppress_ocr_after = (
+                    suppress_fn(self._exclusion_policy, window) if callable(suppress_fn) else None
+                )
+                if suppress_ocr_after is not None:
+                    ocr_result = OCRResult(
+                        text=None,
+                        confidence=0.0,
+                        suppressed_sensitive_content=True,
+                    )
+
         observation = self._observation(
             window,
             elapsed,
             is_idle=False,
-            screen_changed=screen_changed,
+            screen_changed=screen_changed or context_changed,
             ocr_result=ocr_result,
         )
         log_monitor_stage(
@@ -284,10 +369,11 @@ class ActivityPipeline:
         )
         return PollResult(
             observation,
-            self._scheduler.record_result(screen_changed, user_idle=False),
+            self._scheduler.record_result(screen_changed or context_changed, user_idle=False),
         )
 
     def close(self) -> None:
+        self._last_context_key = None
         self._capture.close()
         self._change_detector.reset()
         self._ocr.close()
@@ -313,4 +399,8 @@ class ActivityPipeline:
             ocr_suppressed_sensitive=(
                 ocr_result.suppressed_sensitive_content if ocr_result is not None else False
             ),
+            process_id=window.process_id or 0,
+            domain=window.domain,
+            page_title=window.page_title,
+            browser_context_source=window.browser_context_source,
         )

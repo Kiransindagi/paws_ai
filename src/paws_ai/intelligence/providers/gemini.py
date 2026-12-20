@@ -30,7 +30,8 @@ from paws_ai.intelligence.providers.base import (
 )
 
 DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
-_RESPONSE_LIMIT_BYTES = 2 * 1024 * 1024
+_RESPONSE_LIMIT_BYTES = 8 * 1024 * 1024
+_USER_AGENT = "PAWS-AI/0.2"
 _FENCE_RE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.DOTALL | re.IGNORECASE)
 
 _GEMINI_CAPABILITIES = ProviderCapabilities(
@@ -157,7 +158,7 @@ class GeminiProvider:
         base_url: str = DEFAULT_GEMINI_BASE_URL,
         api_key: str | None = None,
         api_key_provider: Callable[[], str | None] | None = None,
-        availability_timeout_seconds: float = 3.0,
+        availability_timeout_seconds: float = 10.0,
         inference_timeout_seconds: float = 45.0,
     ) -> None:
         scheme, host, port, base_path = _parse_gemini_endpoint(base_url)
@@ -242,6 +243,9 @@ class GeminiProvider:
                 continue
             raw_name = row.get("name")
             if not isinstance(raw_name, str) or not raw_name.strip():
+                continue
+            methods = row.get("supportedGenerationMethods")
+            if isinstance(methods, list) and "generateContent" not in methods:
                 continue
             ctx_raw = row.get("inputTokenLimit")
             context_length = (
@@ -424,6 +428,7 @@ class GeminiProvider:
                 )
             headers = {
                 "Accept": "application/json",
+                "User-Agent": _USER_AGENT,
                 "x-goog-api-key": api_key,
             }
             if body is not None:
@@ -449,6 +454,17 @@ class GeminiProvider:
                     retry_after_seconds=retry_after,
                 )
             if status in (400, 422):
+                err_snippet = ""
+                try:
+                    err_snippet = response.read(4096).decode("utf-8", errors="ignore")
+                except OSError:
+                    err_snippet = ""
+                err_lower = err_snippet.lower()
+                if "api_key_invalid" in err_lower or "api key" in err_lower:
+                    raise AuthenticationError(
+                        "Authentication failed for provider 'gemini': invalid API key.",
+                        provider_id="gemini",
+                    )
                 raise InvalidResponseError(
                     f"Provider 'gemini' rejected the request (HTTP {status}).",
                     provider_id="gemini",

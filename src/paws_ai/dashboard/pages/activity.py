@@ -80,7 +80,7 @@ class ActivityPage(QScrollArea):
         )
         self.act_timeline = QTableWidget(0, 6, timeline_card)
         self.act_timeline.setHorizontalHeaderLabels(
-            ["Time", "Application", "Category", "Duration", "Confidence", "Source"]
+            ["Time", "Activity / Application", "Category", "Duration", "Confidence", "Source"]
         )
         self.act_timeline.setAlternatingRowColors(True)
         self.act_timeline.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -168,10 +168,14 @@ class ActivityPage(QScrollArea):
         self.detail_summary.setText(f"{entry.application}  →  {entry.category_label}{secondary}")
         conf_text = "Idle" if entry.is_idle else f"{int(round(entry.confidence * 100))}%"
         meta_parts = [f"Source: {entry.source_label}", f"Confidence: {conf_text}"]
+        if entry.domain:
+            meta_parts.append(f"Website: {entry.domain}")
         if entry.learning_mode:
             meta_parts.append(f"Learning Mode: {entry.learning_mode.title()}")
         if entry.topic:
             meta_parts.append(f"Topic: {entry.topic}")
+        if entry.observation_count > 1:
+            meta_parts.append(f"Samples: {entry.observation_count}")
         self.detail_meta.setText("  •  ".join(meta_parts))
         self.detail_reason.setText(
             f"Reason: {entry.reason}" if entry.reason else "Reason: Not recorded for this row."
@@ -220,9 +224,17 @@ class ActivityPage(QScrollArea):
         if rich_timeline:
             self.act_timeline.setRowCount(len(rich_timeline))
             for row, entry in enumerate(rich_timeline):
-                self.act_timeline.setItem(row, 0, QTableWidgetItem(entry.time_str))
-                self.act_timeline.setItem(row, 1, QTableWidgetItem(entry.application))
-                self.act_timeline.setItem(row, 2, QTableWidgetItem(entry.category_label))
+                self.act_timeline.setItem(row, 0, QTableWidgetItem(entry.time_range_str))
+                display_app = entry.activity_label or (
+                    f"{entry.application} ({entry.domain})" if entry.domain else entry.application
+                )
+                self.act_timeline.setItem(row, 1, QTableWidgetItem(display_app))
+                display_cat = (
+                    f"{entry.category_label} / {entry.learning_mode.title()}"
+                    if entry.learning_mode and not entry.is_idle
+                    else entry.category_label
+                )
+                self.act_timeline.setItem(row, 2, QTableWidgetItem(display_cat))
                 self.act_timeline.setItem(
                     row, 3, QTableWidgetItem(format_duration(entry.duration_seconds))
                 )

@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import contextlib
+import threading
 from collections.abc import Callable
 from dataclasses import replace
 
-from PySide6.QtCore import Qt, Slot
+from PySide6.QtCore import Qt, Signal, Slot
+from PySide6.QtGui import QCloseEvent, QPalette
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -27,7 +31,9 @@ from paws_ai.core.credentials import (
     CredentialStoreError,
     mask_credential,
 )
+from paws_ai.dashboard.themes import DARK_THEME, LIGHT_THEME, build_stylesheet
 from paws_ai.intelligence.providers.ollama import RuntimeStatus
+from paws_ai.intelligence.providers.openai_compat import is_local_endpoint_url
 from paws_ai.intelligence.providers.registry import (
     BUILTIN_PROVIDER_CONFIGS,
     ProviderStatusReport,
@@ -38,16 +44,20 @@ _PROVIDER_ORDER = (
     "ollama",
     "lmstudio",
     "llamacpp",
-    "custom",
-    "openai",
     "gemini",
+    "groq",
+    "openrouter",
     "nvidia",
+    "openai",
+    "custom",
 )
 
 ConnectionTester = Callable[[LocalAISettings], ProviderStatusReport]
 
 
 class LocalAISettingsDialog(QDialog):
+    _connection_test_finished = Signal(int, object)
+
     def __init__(
         self,
         preferences: LocalAISettings,
@@ -62,6 +72,9 @@ class LocalAISettingsDialog(QDialog):
         self._credential_store = credential_store
         self._connection_tester = connection_tester
         self._clear_key_requested = False
+        self._connection_test_seq = 0
+        self._is_closing = False
+        self._pending_test_key: tuple[str, str, bool] = ("", "", False)
         self._endpoint_values: dict[str, str] = {
             "ollama": preferences.ollama_base_url,
             "lmstudio": preferences.lmstudio_base_url,
@@ -73,6 +86,7 @@ class LocalAISettingsDialog(QDialog):
         self.setMinimumWidth(480)
 
         form = QFormLayout()
+        form.setSpacing(10)
         self.local_ai_enabled = QCheckBox(
             "Enable AI-assisted classification",
             self,
@@ -99,7 +113,7 @@ class LocalAISettingsDialog(QDialog):
         self.endpoint_url = QLineEdit(self)
         self.endpoint_url.setPlaceholderText("http://127.0.0.1:11434")
         self.endpoint_url.setAccessibleName("Endpoint URL")
-        form.addRow("Local endpoint", self.endpoint_url)
+        form.addRow("Local / Custom endpoint", self.endpoint_url)
 
         key_row = QHBoxLayout()
         self.api_key = QLineEdit(self)
@@ -113,6 +127,7 @@ class LocalAISettingsDialog(QDialog):
         form.addRow("API key", key_row)
 
         self.api_key_status = QLabel(self)
+        self.api_key_status.setObjectName("mutedText")
         self.api_key_status.setWordWrap(True)
         form.addRow("Stored key", self.api_key_status)
 
@@ -179,11 +194,13 @@ class LocalAISettingsDialog(QDialog):
         self.test_connection_button = QPushButton("Test connection", self)
         self.test_connection_button.clicked.connect(self._on_test_connection)
         self.connection_status = QLabel("Not tested.", self)
+        self.connection_status.setObjectName("bodyText")
         self.connection_status.setWordWrap(True)
         test_row.addWidget(self.test_connection_button)
         test_row.addWidget(self.connection_status, 1)
 
         self.runtime_status = QLabel(self)
+        self.runtime_status.setObjectName("bodyText")
         self.runtime_status.setWordWrap(True)
         self.runtime_status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
 
@@ -195,25 +212,53 @@ class LocalAISettingsDialog(QDialog):
             "downloads models automatically.",
             self,
         )
+        privacy_note.setObjectName("mutedText")
         privacy_note.setWordWrap(True)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel,
             parent=self,
         )
+        save_button = buttons.button(QDialogButtonBox.StandardButton.Save)
+        if save_button is not None:
+            save_button.setObjectName("primaryButton")
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(10)
         layout.addLayout(form)
         layout.addLayout(test_row)
         layout.addWidget(self.runtime_status)
         layout.addWidget(privacy_note)
         layout.addWidget(buttons)
 
+        if parent is None:
+            palette = DARK_THEME if self._is_dark_system() else LIGHT_THEME
+            self.setStyleSheet(build_stylesheet(palette))
+
         self.provider.currentIndexChanged.connect(self._on_provider_changed)
+        self._connection_test_finished.connect(self._on_connection_test_finished)
         self._sync_provider_fields(self._active_provider_id)
         self.update_runtime_status(runtime_status)
+
+    @staticmethod
+    def _is_dark_system() -> bool:
+        app = QApplication.instance()
+        if app is None:
+            return False
+        style_hints = getattr(app, "styleHints", None)
+        if callable(style_hints):
+            scheme_fn = getattr(style_hints(), "colorScheme", None)
+            if callable(scheme_fn):
+                scheme = scheme_fn()
+                if scheme == Qt.ColorScheme.Dark:
+                    return True
+                if scheme == Qt.ColorScheme.Light:
+                    return False
+        window_color = app.palette().color(QPalette.ColorRole.Window)
+        return bool(window_color.lightness() < 128)
 
     def _current_provider_id(self) -> str:
         raw = self.provider.currentData()
@@ -235,6 +280,27 @@ class LocalAISettingsDialog(QDialog):
         self._clear_key_requested = False
         self.api_key.clear()
         self._sync_provider_fields(new_id)
+        config = BUILTIN_PROVIDER_CONFIGS.get(new_id)
+        if config is not None and config.default_model:
+            self._selected_model = config.default_model
+            self.model.clear()
+            self.model.addItem(config.default_model, config.default_model)
+            self.model.setCurrentIndex(0)
+        if (
+            config is not None
+            and not config.local
+            and (self.local_only_mode.isChecked() or not self.cloud_consent.isChecked())
+        ):
+            self.connection_status.setText(
+                "Cloud provider selected — uncheck 'Local-only mode' and check "
+                "'Cloud consent' to connect."
+            )
+        else:
+            self.connection_status.setText("Not tested.")
+
+    def typed_api_key(self) -> tuple[str, bool]:
+        """Return ``(unsaved_typed_key, clear_requested)`` for ephemeral connection testing."""
+        return self.api_key.text().strip(), self._clear_key_requested
 
     def _sync_provider_fields(self, provider_id: str) -> None:
         config = BUILTIN_PROVIDER_CONFIGS.get(provider_id)
@@ -300,8 +366,77 @@ class LocalAISettingsDialog(QDialog):
         if self._connection_tester is None:
             self.connection_status.setText("Connection testing unavailable in this view.")
             return
-        report = self._connection_tester(self.preferences())
-        self.connection_status.setText(f"{report.headline}: {report.detail}")
+        candidate = self.preferences()
+        typed_key, clear_req = self.typed_api_key()
+        self._pending_test_key = (candidate.provider_id.strip().lower(), typed_key, clear_req)
+        tester = self._connection_tester
+        self._connection_test_seq += 1
+        seq = self._connection_test_seq
+        self.test_connection_button.setEnabled(False)
+        self.connection_status.setText("Testing connection...")
+
+        def _run() -> None:
+            result: object
+            try:
+                result = tester(candidate)
+            except Exception as exc:
+                result = exc
+            with contextlib.suppress(RuntimeError):
+                self._connection_test_finished.emit(seq, result)
+
+        threading.Thread(target=_run, name="PawsConnectionTest", daemon=True).start()
+
+    @Slot(int, object)
+    def _on_connection_test_finished(self, seq: int, result: object) -> None:
+        if self._is_closing or seq != self._connection_test_seq:
+            return
+        self.test_connection_button.setEnabled(True)
+        if isinstance(result, Exception):
+            self.connection_status.setText(f"Connection test failed: {result}")
+            return
+        self.connection_status.setText(f"{result.headline}: {result.detail}")  # type: ignore[attr-defined]
+        models = getattr(result, "models", ()) or ()
+        if models:
+            self._populate_model_infos(models, provider_id=getattr(result, "provider_id", ""))
+
+    def _populate_model_infos(self, models: object, *, provider_id: str = "") -> None:
+        items = list(models) if isinstance(models, list | tuple) else []
+        if not items:
+            return
+        current_text = self.model.currentText().strip()
+        current_data = self.model.currentData()
+        selected = (
+            current_data.strip()
+            if isinstance(current_data, str) and current_data.strip()
+            else current_text
+        )
+        config = BUILTIN_PROVIDER_CONFIGS.get(provider_id or self._current_provider_id())
+        names = [getattr(item, "name", "") for item in items if getattr(item, "name", "")]
+        if selected not in names:
+            if config is not None and config.default_model in names:
+                selected = config.default_model
+            elif names:
+                selected = names[0]
+        self._selected_model = selected
+        self.model.clear()
+        for item in items:
+            name = getattr(item, "name", "")
+            if not name:
+                continue
+            size_bytes = getattr(item, "size_bytes", None)
+            label = f"{name} ({self._format_size(size_bytes)})" if size_bytes else name
+            self.model.addItem(label, name)
+        idx = self.model.findData(selected)
+        if idx >= 0:
+            self.model.setCurrentIndex(idx)
+
+    def done(self, result: int) -> None:  # noqa: N802
+        self._is_closing = True
+        super().done(result)
+
+    def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
+        self._is_closing = True
+        super().closeEvent(event)
 
     def preferences(self) -> LocalAISettings:
         self._save_current_endpoint()
@@ -341,6 +476,7 @@ class LocalAISettingsDialog(QDialog):
             lmstudio_base_url=self._endpoint_values["lmstudio"],
             llamacpp_base_url=self._endpoint_values["llamacpp"],
             custom_base_url=self._endpoint_values["custom"],
+            custom_local_execution=is_local_endpoint_url(self._endpoint_values["custom"]),
         )
 
     @Slot(object)
@@ -369,7 +505,8 @@ class LocalAISettingsDialog(QDialog):
                 )
                 message += f" Loaded: {loaded}."
             self.runtime_status.setText(message)
-        self._populate_models(status)
+        if provider_id == self._initial_preferences.provider_id.strip().lower():
+            self._populate_models(status)
 
     def _populate_models(self, status: RuntimeStatus) -> None:
         selected = self._selected_model

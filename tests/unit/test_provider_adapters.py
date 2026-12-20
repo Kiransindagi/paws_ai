@@ -445,7 +445,7 @@ class LocalProvidersAndRegistryTests(unittest.TestCase):
         manager = build_provider_manager(settings, credential_store=creds, hardware_probe=hw_ok)
         self.assertEqual(
             manager.list_providers(),
-            ("custom", "gemini", "llamacpp", "lmstudio", "nvidia", "ollama", "openai"),
+            ("custom", "gemini", "groq", "llamacpp", "lmstudio", "nvidia", "ollama", "openai", "openrouter"),
         )
 
         # No provider configured

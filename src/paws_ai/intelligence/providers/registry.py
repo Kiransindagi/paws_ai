@@ -20,15 +20,20 @@ from paws_ai.intelligence.providers.manager import AIProviderManager
 from paws_ai.intelligence.providers.ollama import OllamaProvider
 from paws_ai.intelligence.providers.openai_compat import (
     DEFAULT_CUSTOM_OPENAI_BASE_URL,
+    DEFAULT_GROQ_BASE_URL,
     DEFAULT_LLAMACPP_BASE_URL,
     DEFAULT_LMSTUDIO_BASE_URL,
     DEFAULT_NVIDIA_BASE_URL,
     DEFAULT_OPENAI_BASE_URL,
+    DEFAULT_OPENROUTER_BASE_URL,
     create_custom_openai_provider,
+    create_groq_provider,
     create_llamacpp_provider,
     create_lmstudio_provider,
     create_nvidia_provider,
     create_openai_provider,
+    create_openrouter_provider,
+    is_local_endpoint_url,
 )
 from paws_ai.intelligence.providers.resources import (
     HardwareSnapshot,
@@ -46,6 +51,8 @@ ProviderType = Literal[
     "custom",
     "openai",
     "gemini",
+    "groq",
+    "openrouter",
     "nvidia",
 ]
 
@@ -183,7 +190,7 @@ BUILTIN_PROVIDER_CONFIGS: dict[str, ProviderConfig] = {
     "gemini": ProviderConfig(
         provider_id="gemini",
         provider_type="gemini",
-        display_name="Google Gemini (Cloud)",
+        display_name="Google Gemini (Free Tier / Cloud)",
         base_url=DEFAULT_GEMINI_BASE_URL,
         default_model="gemini-2.5-flash",
         credential_ref="gemini",
@@ -199,10 +206,48 @@ BUILTIN_PROVIDER_CONFIGS: dict[str, ProviderConfig] = {
             requires_api_key=True,
         ),
     ),
+    "groq": ProviderConfig(
+        provider_id="groq",
+        provider_type="groq",
+        display_name="Groq (Free Tier / Cloud)",
+        base_url=DEFAULT_GROQ_BASE_URL,
+        default_model="llama-3.1-8b-instant",
+        credential_ref="groq",
+        enabled=True,
+        local=False,
+        capabilities=ProviderCapabilities(
+            text_generation=True,
+            structured_json=True,
+            embeddings=False,
+            model_inventory=True,
+            model_delete=False,
+            local_execution=False,
+            requires_api_key=True,
+        ),
+    ),
+    "openrouter": ProviderConfig(
+        provider_id="openrouter",
+        provider_type="openrouter",
+        display_name="OpenRouter (Free Tier / Cloud)",
+        base_url=DEFAULT_OPENROUTER_BASE_URL,
+        default_model="meta-llama/llama-3.3-70b-instruct:free",
+        credential_ref="openrouter",
+        enabled=True,
+        local=False,
+        capabilities=ProviderCapabilities(
+            text_generation=True,
+            structured_json=True,
+            embeddings=False,
+            model_inventory=True,
+            model_delete=False,
+            local_execution=False,
+            requires_api_key=True,
+        ),
+    ),
     "nvidia": ProviderConfig(
         provider_id="nvidia",
         provider_type="nvidia",
-        display_name="NVIDIA NIM (Cloud)",
+        display_name="NVIDIA NIM (Free Tier / Cloud)",
         base_url=DEFAULT_NVIDIA_BASE_URL,
         default_model="meta/llama-3.3-70b-instruct",
         credential_ref="nvidia",
@@ -249,25 +294,40 @@ def create_provider_from_config(
             inference_timeout_seconds=inference_timeout_seconds,
             base_url=config.base_url or "http://127.0.0.1:11434",
         )
+    cloud_timeout = max(availability_timeout_seconds, 10.0)
     if config.provider_type == "openai":
         return create_openai_provider(
             base_url=config.base_url or DEFAULT_OPENAI_BASE_URL,
             api_key_provider=key_reader,
-            availability_timeout_seconds=availability_timeout_seconds,
+            availability_timeout_seconds=cloud_timeout,
+            inference_timeout_seconds=inference_timeout_seconds,
+        )
+    if config.provider_type == "groq":
+        return create_groq_provider(
+            base_url=config.base_url or DEFAULT_GROQ_BASE_URL,
+            api_key_provider=key_reader,
+            availability_timeout_seconds=cloud_timeout,
+            inference_timeout_seconds=inference_timeout_seconds,
+        )
+    if config.provider_type == "openrouter":
+        return create_openrouter_provider(
+            base_url=config.base_url or DEFAULT_OPENROUTER_BASE_URL,
+            api_key_provider=key_reader,
+            availability_timeout_seconds=cloud_timeout,
             inference_timeout_seconds=inference_timeout_seconds,
         )
     if config.provider_type == "nvidia":
         return create_nvidia_provider(
             base_url=config.base_url or DEFAULT_NVIDIA_BASE_URL,
             api_key_provider=key_reader,
-            availability_timeout_seconds=availability_timeout_seconds,
+            availability_timeout_seconds=cloud_timeout,
             inference_timeout_seconds=inference_timeout_seconds,
         )
     if config.provider_type == "gemini":
         return GeminiProvider(
             base_url=config.base_url or DEFAULT_GEMINI_BASE_URL,
             api_key_provider=key_reader,
-            availability_timeout_seconds=availability_timeout_seconds,
+            availability_timeout_seconds=cloud_timeout,
             inference_timeout_seconds=inference_timeout_seconds,
         )
     if config.provider_type == "lmstudio":
@@ -328,20 +388,27 @@ def register_builtin_providers(
             **{
                 **BUILTIN_PROVIDER_CONFIGS["custom"].__dict__,
                 "base_url": settings.custom_base_url,
-                "local": settings.custom_local_execution,
+                "local": settings.custom_local_execution
+                and is_local_endpoint_url(settings.custom_base_url),
                 "capabilities": ProviderCapabilities(
                     text_generation=True,
                     structured_json=True,
                     embeddings=False,
                     model_inventory=True,
                     model_delete=False,
-                    local_execution=settings.custom_local_execution,
-                    requires_api_key=not settings.custom_local_execution,
+                    local_execution=settings.custom_local_execution
+                    and is_local_endpoint_url(settings.custom_base_url),
+                    requires_api_key=not (
+                        settings.custom_local_execution
+                        and is_local_endpoint_url(settings.custom_base_url)
+                    ),
                 ),
             }
         ),
         BUILTIN_PROVIDER_CONFIGS["openai"],
         BUILTIN_PROVIDER_CONFIGS["gemini"],
+        BUILTIN_PROVIDER_CONFIGS["groq"],
+        BUILTIN_PROVIDER_CONFIGS["openrouter"],
         BUILTIN_PROVIDER_CONFIGS["nvidia"],
     )
     for config in configs:
@@ -419,7 +486,12 @@ def test_provider_connection(
             detail=str(error),
         )
 
-    health = manager.check_health(target_id, timeout_seconds=timeout_seconds)
+    effective_timeout = (
+        max(timeout_seconds, 10.0)
+        if not provider.capabilities.local_execution
+        else timeout_seconds
+    )
+    health = manager.check_health(target_id, timeout_seconds=effective_timeout)
     if not health.available:
         err_lower = health.error.lower()
         if any(token in err_lower for token in ("auth", "credential", "401", "403")):
@@ -443,13 +515,15 @@ def test_provider_connection(
     if requested_model and health.models:
         match = next((item for item in health.models if item.name == requested_model), None)
         if match is None:
+            examples = ", ".join(item.name for item in health.models[:3])
+            hint = f" Try: {examples}" if examples else ""
             return ProviderStatusReport(
                 provider_id=target_id,
                 status="model_unavailable",
                 headline="Model unavailable",
                 detail=(
                     f"Model '{requested_model}' was not reported by '{target_id}' "
-                    f"({len(health.models)} model(s) discovered)."
+                    f"({len(health.models)} model(s) discovered).{hint}"
                 ),
                 models=health.models,
                 latency_ms=health.latency_ms,

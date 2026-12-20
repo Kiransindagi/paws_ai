@@ -128,20 +128,25 @@ class DatabaseMigrationV2ToV3Tests(unittest.TestCase):
 
         conn = sqlite3.connect(self.db_path)
         try:
-            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 4)
+            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 5)
             obs_cols = {
                 row[1]
                 for row in conn.execute("PRAGMA table_info(activity_observations)").fetchall()
             }
-            for v4_col in (
+            for col in (
                 "classification_source",
                 "classification_reason",
                 "classification_evidence",
                 "secondary_category",
                 "learning_mode",
                 "topic",
+                "process_id",
+                "domain",
+                "page_title",
+                "browser_context_source",
+                "activity_label",
             ):
-                self.assertIn(v4_col, obs_cols)
+                self.assertIn(col, obs_cols)
             indexes = {
                 row[0]
                 for row in conn.execute(
@@ -214,7 +219,7 @@ class DatabaseMigrationV2ToV3Tests(unittest.TestCase):
         store.initialize()
         conn = sqlite3.connect(self.db_path)
         try:
-            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 4)
+            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 5)
             self.assertEqual(
                 conn.execute("SELECT COUNT(*) FROM activity_observations").fetchone()[0], 1
             )
@@ -285,6 +290,63 @@ class DatabaseMigrationV2ToV3Tests(unittest.TestCase):
             repo.save_batch([valid, mismatched])
         self.assertEqual(repo.count_memories(), (0, 0))
         self.assertEqual(store.observation_count(), 1)
+
+    def test_v4_to_v5_migration_preserves_existing_rows(self) -> None:
+        v4_path = Path(self._tmp.name) / "disposable_v4.sqlite3"
+        conn = sqlite3.connect(v4_path)
+        try:
+            conn.executescript(
+                """
+                CREATE TABLE activity_observations (
+                    id INTEGER PRIMARY KEY,
+                    observed_at_utc TEXT NOT NULL,
+                    local_date TEXT NOT NULL,
+                    application TEXT NOT NULL,
+                    process_name TEXT NOT NULL,
+                    window_title TEXT NOT NULL,
+                    ocr_text TEXT,
+                    activity_category TEXT NOT NULL,
+                    confidence REAL NOT NULL,
+                    ocr_confidence REAL NOT NULL DEFAULT 0.0,
+                    duration_seconds REAL NOT NULL,
+                    is_idle INTEGER NOT NULL,
+                    screen_changed INTEGER NOT NULL,
+                    ocr_suppressed_sensitive INTEGER NOT NULL,
+                    classification_source TEXT NOT NULL DEFAULT 'rules',
+                    classification_reason TEXT NOT NULL DEFAULT '',
+                    classification_evidence TEXT NOT NULL DEFAULT '',
+                    secondary_category TEXT NOT NULL DEFAULT '',
+                    learning_mode TEXT NOT NULL DEFAULT '',
+                    topic TEXT NOT NULL DEFAULT ''
+                );
+                INSERT INTO activity_observations (
+                    observed_at_utc, local_date, application, process_name, window_title,
+                    ocr_text, activity_category, confidence, ocr_confidence, duration_seconds,
+                    is_idle, screen_changed, ocr_suppressed_sensitive, classification_source,
+                    classification_reason, classification_evidence, secondary_category,
+                    learning_mode, topic
+                ) VALUES (
+                    '2026-12-20T09:00:00+00:00', '2026-12-20', 'Microsoft Edge', 'msedge.exe',
+                    'Python Tutorial - YouTube', NULL, 'learning', 0.86, 0.0, 600.0,
+                    0, 1, 0, 'rules', 'Educational video cues.', '[]',
+                    'educational_video', 'passive', 'Python'
+                );
+                PRAGMA user_version = 4;
+                """
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        upgraded = ActivityStore(v4_path)
+        upgraded.initialize()
+        rows = upgraded.observations_for_date(date(2026, 12, 20))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0].application, "Microsoft Edge")
+        self.assertEqual(rows[0].activity_category, "learning")
+        self.assertEqual(rows[0].domain, "")
+        self.assertEqual(rows[0].process_id, 0)
+        self.assertIn("activity_label", upgraded.table_columns("activity_observations"))
 
 
 if __name__ == "__main__":

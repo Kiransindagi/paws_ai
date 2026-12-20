@@ -197,10 +197,17 @@ class SnapshotWorker(QRunnable):
                     memory_status = mem_svc.status()
                     memory_records = mem_svc.list_memories(limit=100)
             if snapshot.today is not None:
+                day_obs = self._store.observations_for_date(self._today)
                 if self._dashboard_data is not None:
                     timeline = self._dashboard_data.timeline(self._today)
-                    rich_timeline = self._dashboard_data.rich_timeline(self._today)
-                    app_breakdown = self._dashboard_data.app_breakdown(self._today)
+                    rich_timeline = self._dashboard_data.rich_timeline(
+                        self._today,
+                        observations=day_obs,
+                    )
+                    app_breakdown = self._dashboard_data.app_breakdown(
+                        self._today,
+                        observations=day_obs,
+                    )
                 else:
                     timeline = [
                         (
@@ -209,11 +216,15 @@ class SnapshotWorker(QRunnable):
                             obs.duration_seconds,
                             obs.is_idle,
                         )
-                        for obs in self._store.observations_for_date(self._today)
+                        for obs in day_obs
                     ]
                 analytics = self._analytics_engine.get_analytics_for_date(self._today)
                 if self._dashboard_data is not None:
-                    focus_session = self._dashboard_data.focus_session(self._today, analytics)
+                    focus_session = self._dashboard_data.focus_session(
+                        self._today,
+                        analytics,
+                        observations=day_obs,
+                    )
                     coach_report = self._dashboard_data.coach_report(
                         snapshot, analytics, seven_day_trend, learning=learning_report
                     )
@@ -713,6 +724,10 @@ class DashboardWorkerManager(QObject):
             and not self._throttle_timer.isActive()
         ):
             self._throttle_timer.start(max(1, self._throttle_ms))
+
+    def resume(self) -> None:
+        """Allow scheduling background work again after reopening a cached window."""
+        self._shutting_down = False
 
     def shutdown(self) -> None:
         """Stop scheduling new work and wait for active workers to complete."""

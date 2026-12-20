@@ -10,6 +10,13 @@ class WindowContext:
     window_title: str
     bounds: tuple[int, int, int, int] | None = None
     is_locked: bool = False
+    process_id: int | None = None
+    window_handle: int | None = None
+    executable_path: str = ""
+    domain: str = ""
+    page_title: str = ""
+    url: str = ""
+    browser_context_source: str = ""
 
 
 @dataclass(frozen=True)
@@ -48,6 +55,11 @@ class ActivityObservation:
     secondary_category: str = ""
     learning_mode: str = ""
     topic: str = ""
+    process_id: int = 0
+    domain: str = ""
+    page_title: str = ""
+    browser_context_source: str = ""
+    activity_label: str = ""
 
     def __post_init__(self) -> None:
         if self.observed_at.tzinfo is None or self.observed_at.utcoffset() is None:

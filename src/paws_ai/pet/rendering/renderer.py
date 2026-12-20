@@ -126,7 +126,7 @@ class PetModelView(QWebEngineView):
         self._asset_server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         self._asset_server.daemon_threads = True
         self._asset_thread = threading.Thread(
-            target=self._asset_server.serve_forever,
+            target=lambda: self._asset_server.serve_forever(poll_interval=0.05),
             name="Paws3DAssetServer",
             daemon=True,
         )
@@ -140,6 +140,7 @@ class PetModelView(QWebEngineView):
         self._latest_pose = (0.0, 0.0, 0.0)
         self._latest_behavior = "idle"
         self._latest_look_x = 0.0
+        self._last_sent_pose_key: tuple[float, float, float, str, float] | None = None
 
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setStyleSheet("background: transparent; border: 0;")
@@ -193,10 +194,24 @@ class PetModelView(QWebEngineView):
         self._latest_pose = (offset_x, offset_y, rotation_degrees)
         self._latest_behavior = behavior
         self._latest_look_x = max(-1.0, min(1.0, look_x))
-        if self._page_loaded:
+        pose_key = (
+            round(offset_x, 2),
+            round(offset_y, 2),
+            round(rotation_degrees, 1),
+            behavior,
+            round(self._latest_look_x, 2),
+        )
+        if self._page_loaded and getattr(self, "_last_sent_pose_key", None) != pose_key:
             self._send_pose()
 
     def _send_pose(self) -> None:
+        self._last_sent_pose_key = (
+            round(self._latest_pose[0], 2),
+            round(self._latest_pose[1], 2),
+            round(self._latest_pose[2], 1),
+            self._latest_behavior,
+            round(self._latest_look_x, 2),
+        )
         pose = json.dumps((*self._latest_pose, self._latest_behavior, self._latest_look_x))
         self.page().runJavaScript(
             f"if (typeof window.setPetPose === 'function') window.setPetPose({pose});"
@@ -223,6 +238,7 @@ class PetModelView(QWebEngineView):
             self._fail("The local Three.js page failed to load.")
             return
         self._page_loaded = True
+        self._last_sent_pose_key = None
         self._send_pose()
         self._send_animation_enabled()
         self._status_timer.start()

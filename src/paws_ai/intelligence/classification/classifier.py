@@ -26,7 +26,7 @@ from paws_ai.intelligence.models import (
 from paws_ai.monitoring.models import ActivityObservation
 
 MAX_OCR_CHARS = 4_000
-_MODEL_EVIDENCE_FIELDS = frozenset({"application", "window_title", "ocr_text"})
+_MODEL_EVIDENCE_FIELDS = frozenset({"application", "domain", "window_title", "ocr_text"})
 _CONTENT_EVIDENCE_FIELDS = frozenset({"window_title", "ocr_text"})
 _THINK_BLOCK_RE = re.compile(r"<think>.*?</think>\s*", re.DOTALL | re.IGNORECASE)
 _STRICT_KEYS = frozenset({"activity", "confidence", "evidence_fields"})
@@ -334,6 +334,8 @@ class ActivityClassifier:
                     secondary_category=prior.secondary_category,
                     learning_mode=prior.learning_mode,
                     topic=prior.topic,
+                    domain=observation.domain or prior.domain,
+                    activity_label=prior.activity_label,
                 )
 
         # Return lower-confidence contextual hint (e.g., general browsing 0.62) so Stage C refines.
@@ -356,6 +358,7 @@ class ActivityClassifier:
     ) -> dict[str, object]:
         return {
             "application": observation.application[:200],
+            "domain": observation.domain[:200],
             "window_title": observation.window_title[:500],
             "ocr_text": (
                 observation.ocr_text[:MAX_OCR_CHARS]
@@ -374,6 +377,9 @@ class ActivityClassifier:
             field: structured_input.get(field, "")
             for field in ("application", "window_title", "ocr_text")
         }
+        domain_val = str(structured_input.get("domain", "") or "").strip()
+        if domain_val:
+            observation["domain"] = domain_val[:200]
         categories = ", ".join(category.value for category in ActivityCategory)
         return (
             "Classify the desktop activity using only this observation JSON. "
@@ -385,10 +391,10 @@ class ActivityClassifier:
             "(passive, active, applied, research, or empty), topic, reason. "
             f"activity must be one of {categories}; confidence must be a number from 0 to 1; "
             "evidence_fields must list one to three supplied field names whose "
-            "values support the classification. Allowed names are application, "
+            "values support the classification. Allowed names are application, domain, "
             "window_title, and ocr_text. Do not quote raw OCR or invent evidence. "
             "A specific activity requires window_title or ocr_text evidence; "
-            "application alone is never sufficient. If the fields are empty or "
+            "application or domain alone is never sufficient. If the fields are empty or "
             "unclear, return activity unknown and an empty evidence_fields list.\n"
             "Observation:\n" + json.dumps(observation, ensure_ascii=True, separators=(",", ":"))
         )
@@ -446,6 +452,7 @@ class ActivityClassifier:
 
         available_fields = {
             "application": observation.application[:200],
+            "domain": observation.domain[:200],
             "window_title": observation.window_title[:500],
             "ocr_text": (
                 observation.ocr_text[:MAX_OCR_CHARS]
@@ -517,10 +524,10 @@ class ActivityClassifier:
     ) -> tuple[str, ...]:
         evidence: list[str] = []
         for term in terms:
+            term_lower = term.casefold()
             for field in text_fields:
-                start = field.casefold().find(term.casefold())
-                if start >= 0:
-                    evidence.append(field[start : start + len(term)])
+                if term_lower in field.casefold():
+                    evidence.append(f"signal:{term_lower.strip()}")
                     break
         return tuple(evidence)
 
@@ -535,6 +542,12 @@ class ActivityClassifier:
         elapsed = (observation.observed_at - prior.observed_at).total_seconds()
         same_app = observation.application.casefold() == prior.application.casefold()
         if not (0 <= elapsed <= 180 and same_app):
+            return False
+        if (
+            observation.domain
+            and prior.domain
+            and observation.domain.casefold() != prior.domain.casefold()
+        ):
             return False
         return (
             observation.window_title.casefold() == prior.window_title.casefold()

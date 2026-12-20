@@ -246,13 +246,14 @@ def assess_local_model_suitability(
         )
 
     # Prefer GPU VRAM check only when an NVIDIA GPU reports live free VRAM and
-    # the host still retains the OS/competing-process RAM safety reserve.
+    # the host still retains modest RAM headroom (weights + KV cache live on VRAM).
     required_vram = model.size_bytes + kv_bytes + DEFAULT_GPU_VRAM_RESERVE_BYTES
+    gpu_host_ram_reserve = min(safety_reserve_bytes, 512 * _MIB_BYTES)
     if (
         snapshot.gpu_available
         and snapshot.gpu_free_vram_bytes is not None
         and snapshot.gpu_free_vram_bytes >= required_vram
-        and avail_ram >= safety_reserve_bytes
+        and avail_ram >= gpu_host_ram_reserve
     ):
         gpu_label = snapshot.gpu_name or "GPU"
         return ModelSuitability(

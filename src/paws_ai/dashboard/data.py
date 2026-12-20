@@ -9,6 +9,7 @@ models.
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
@@ -23,10 +24,12 @@ from paws_ai.intelligence.analytics.engine import (
     AnalyticsEngine,
     DailyAnalytics,
     RollingHistory,
+    _resolve_day_analytics,
     analytics_from_summary_payload,
 )
 from paws_ai.intelligence.coaching import CoachReport, build_coach_report
 from paws_ai.intelligence.learning import LearningReport, LearningTracker
+from paws_ai.monitoring.models import ActivityObservation
 from paws_ai.storage.database import ActivityStore
 
 if TYPE_CHECKING:
@@ -67,7 +70,7 @@ class DashboardSnapshot:
 
 @dataclass(frozen=True)
 class TimelineEntry:
-    """Privacy-safe chronological activity row (never contains OCR text)."""
+    """Privacy-safe chronological activity block (never contains OCR text)."""
 
     time_str: str
     application: str
@@ -84,6 +87,17 @@ class TimelineEntry:
     source_label: str = "Rule-based"
     reason: str | None = None
     evidence: str | None = None
+    end_time_str: str = ""
+    domain: str | None = None
+    activity_label: str = ""
+    browser_context_source: str = ""
+    observation_count: int = 1
+
+    @property
+    def time_range_str(self) -> str:
+        if self.end_time_str and self.end_time_str != self.time_str:
+            return f"{self.time_str}–{self.end_time_str}"
+        return self.time_str
 
 
 @dataclass(frozen=True)
@@ -97,6 +111,7 @@ class AppUsageSummary:
     unproductive_seconds: float
     dominant_category: str
     observation_count: int
+    top_domains: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -124,6 +139,9 @@ class FocusSessionState:
     continuity_label: str
     is_idle: bool
     has_data: bool
+    current_website: str = ""
+    current_activity: str = ""
+    browser_context_source: str = ""
 
 
 @dataclass(frozen=True)
@@ -300,47 +318,115 @@ class DashboardData:
             for observation in self._store.observations_for_date(day)
         ]
 
-    def rich_timeline(self, day: date) -> list[TimelineEntry]:
-        """Return privacy-safe chronological observations (zero OCR text)."""
+    def rich_timeline(
+        self,
+        day: date,
+        *,
+        observations: Sequence[ActivityObservation] | None = None,
+    ) -> list[TimelineEntry]:
+        """Return privacy-safe coalesced chronological blocks (zero OCR text)."""
+        rows = (
+            list(observations)
+            if observations is not None
+            else self._store.observations_for_date(day)
+        )
+        if not rows:
+            return []
+
         entries: list[TimelineEntry] = []
-        for obs in self._store.observations_for_date(day):
-            cat = normalize_stored_category(obs.activity_category)
-            bucket = "idle" if obs.is_idle else classify_productivity(cat)
-            app = obs.application.strip() or obs.process_name.strip() or "Unknown app"
-            src = obs.classification_source.strip() or "rules"
+        group: list[ActivityObservation] = []
+        group_key: tuple[object, ...] | None = None
+
+        def _flush(items: list[ActivityObservation]) -> None:
+            first = items[0]
+            last = items[-1]
+            cat = normalize_stored_category(first.activity_category)
+            bucket = "idle" if first.is_idle else classify_productivity(cat)
+            app = first.application.strip() or first.process_name.strip() or "Unknown app"
+            src = first.classification_source.strip() or "rules"
+            domain = first.domain.strip().casefold() or None
+            total_dur = sum(max(0.0, float(o.duration_seconds)) for o in items)
+            avg_conf = sum(max(0.0, min(1.0, float(o.confidence))) for o in items) / len(items)
             evidence_text = (
-                "; ".join(tok for tok in obs.classification_evidence if tok.strip())
-                if obs.classification_evidence
+                "; ".join(tok for tok in first.classification_evidence if tok.strip())
+                if first.classification_evidence
                 else None
             )
+            start_local = first.observed_at.astimezone()
+            end_dt = last.observed_at + timedelta(seconds=max(0.0, float(last.duration_seconds)))
+            end_local = end_dt.astimezone()
+            end_time_str = (
+                end_local.strftime("%H:%M") if (len(items) > 1 or total_dur >= 60.0) else ""
+            )
+            safe_label = first.activity_label.strip() or (f"{app} ({domain})" if domain else "")
             entries.append(
                 TimelineEntry(
-                    time_str=obs.observed_at.astimezone().strftime("%H:%M"),
+                    time_str=start_local.strftime("%H:%M"),
+                    end_time_str=end_time_str,
                     application=app,
                     category=cat,
-                    category_label="Idle" if obs.is_idle else category_label(cat),
+                    category_label="Idle" if first.is_idle else category_label(cat),
                     productivity_bucket=bucket,
-                    duration_seconds=max(0.0, float(obs.duration_seconds)),
-                    confidence=max(0.0, min(1.0, float(obs.confidence))),
-                    is_idle=bool(obs.is_idle),
-                    secondary_category=obs.secondary_category.strip() or None,
-                    learning_mode=obs.learning_mode.strip() or None,
-                    topic=obs.topic.strip() or None,
+                    duration_seconds=total_dur,
+                    confidence=avg_conf,
+                    is_idle=bool(first.is_idle),
+                    secondary_category=first.secondary_category.strip() or None,
+                    learning_mode=first.learning_mode.strip() or None,
+                    topic=first.topic.strip() or None,
                     source=src,
-                    source_label=_source_label(src, bool(obs.is_idle)),
-                    reason=obs.classification_reason.strip() or None,
+                    source_label=_source_label(src, bool(first.is_idle)),
+                    reason=first.classification_reason.strip() or None,
                     evidence=evidence_text,
+                    domain=domain,
+                    activity_label=safe_label,
+                    browser_context_source=first.browser_context_source.strip(),
+                    observation_count=len(items),
                 )
             )
+
+        for obs in rows:
+            cat = normalize_stored_category(obs.activity_category)
+            app = obs.application.strip() or obs.process_name.strip() or "Unknown app"
+            key: tuple[object, ...] = (
+                app.casefold(),
+                obs.domain.strip().casefold(),
+                cat,
+                obs.secondary_category.strip().casefold(),
+                obs.learning_mode.strip().casefold(),
+                obs.topic.strip().casefold(),
+                bool(obs.is_idle),
+                obs.classification_source.strip().casefold(),
+                obs.activity_label.strip().casefold(),
+            )
+            if group and key == group_key:
+                gap = (obs.observed_at - group[-1].observed_at).total_seconds()
+                max_gap = max(120.0, max(0.0, float(group[-1].duration_seconds)) + 60.0)
+                if 0.0 <= gap <= max_gap:
+                    group.append(obs)
+                    continue
+            if group:
+                _flush(group)
+            group = [obs]
+            group_key = key
+
+        if group:
+            _flush(group)
         return entries
 
-    def app_breakdown(self, day: date) -> list[AppUsageSummary]:
+    def app_breakdown(
+        self,
+        day: date,
+        *,
+        observations: Sequence[ActivityObservation] | None = None,
+    ) -> list[AppUsageSummary]:
         """Aggregate active duration per app using observed category evidence only."""
         totals: dict[str, dict[str, float]] = {}
         cat_seconds: dict[str, defaultdict[str, float]] = {}
+        domain_seconds: dict[str, defaultdict[str, float]] = {}
         counts: defaultdict[str, int] = defaultdict(int)
 
-        for obs in self._store.observations_for_date(day):
+        rows = observations if observations is not None else self._store.observations_for_date(day)
+        for obs in rows:
             if obs.is_idle:
                 continue
             app = obs.application.strip() or obs.process_name.strip() or "Unknown app"
@@ -361,11 +447,21 @@ class DashboardData:
             else:
                 entry["neutral"] += dur
             cat_seconds.setdefault(app, defaultdict(float))[cat] += dur
+            dom = obs.domain.strip().casefold()
+            if dom:
+                domain_seconds.setdefault(app, defaultdict(float))[dom] += dur
             counts[app] += 1
 
         summaries: list[AppUsageSummary] = []
         for app, stats in totals.items():
             dominant = max(cat_seconds[app].items(), key=lambda item: item[1])[0]
+            top_doms = tuple(
+                dom
+                for dom, _sec in sorted(
+                    domain_seconds.get(app, {}).items(),
+                    key=lambda item: -item[1],
+                )[:3]
+            )
             summaries.append(
                 AppUsageSummary(
                     application=app,
@@ -375,6 +471,7 @@ class DashboardData:
                     unproductive_seconds=stats["unproductive"],
                     dominant_category=dominant,
                     observation_count=counts[app],
+                    top_domains=top_doms,
                 )
             )
         summaries.sort(key=lambda item: -item.total_seconds)
@@ -386,7 +483,7 @@ class DashboardData:
         for offset in range(6, -1, -1):
             day = today - timedelta(days=offset)
             label = day.strftime("%a")
-            analytics = self._analytics_engine.get_analytics_for_date(day)
+            analytics = _resolve_day_analytics(self._store, day, None)
             if analytics is None or (
                 analytics.total_active_seconds <= 0.0 and analytics.total_idle_seconds <= 0.0
             ):
@@ -419,11 +516,17 @@ class DashboardData:
         self,
         day: date,
         analytics: DailyAnalytics | None = None,
+        *,
+        observations: Sequence[ActivityObservation] | None = None,
     ) -> FocusSessionState:
         """Build privacy-safe focus session state from observed rows and analytics."""
-        observations = self._store.observations_for_date(day)
+        rows = (
+            list(observations)
+            if observations is not None
+            else self._store.observations_for_date(day)
+        )
         switches = analytics.total_context_switches if analytics is not None else 0
-        if not observations:
+        if not rows:
             if analytics is not None and analytics.work_sessions:
                 longest = max(analytics.work_sessions, key=lambda ws: ws.duration_seconds)
                 return FocusSessionState(
@@ -447,13 +550,14 @@ class DashboardData:
                 has_data=False,
             )
 
-        latest = observations[-1]
+        latest = rows[-1]
         latest_app = latest.application.strip() or latest.process_name.strip() or "Unknown app"
         latest_cat = normalize_stored_category(latest.activity_category)
+        latest_cat_label = "Idle" if latest.is_idle else category_label(latest_cat)
 
         # Accumulate contiguous trailing duration for the same app & idle state.
         session_seconds = 0.0
-        for obs in reversed(observations):
+        for obs in reversed(rows):
             app = obs.application.strip() or obs.process_name.strip() or "Unknown app"
             if obs.is_idle != latest.is_idle or app != latest_app:
                 break
@@ -467,12 +571,15 @@ class DashboardData:
         return FocusSessionState(
             active_application=latest_app,
             category=latest_cat,
-            category_label="Idle" if latest.is_idle else category_label(latest_cat),
+            category_label=latest_cat_label,
             session_seconds=session_seconds,
             context_switches=switches,
             continuity_label=continuity,
             is_idle=bool(latest.is_idle),
             has_data=True,
+            current_website=latest.domain.strip().casefold(),
+            current_activity=latest.activity_label.strip() or latest_cat_label,
+            browser_context_source=latest.browser_context_source.strip(),
         )
 
     def learning_report(self, day: date) -> LearningReport:

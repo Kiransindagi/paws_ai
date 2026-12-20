@@ -76,6 +76,7 @@ class Settings:
     memory_retention_days_from_env: bool = False
     activity_database_path: Path = field(default_factory=_default_activity_database_path)
     excluded_processes: tuple[str, ...] = ()
+    excluded_domains: tuple[str, ...] = ()
     sensitive_title_terms: tuple[str, ...] = ()
 
     @classmethod
@@ -150,6 +151,7 @@ class Settings:
                 )
             ).expanduser(),
             excluded_processes=_parse_list("PAWS_EXCLUDED_PROCESSES"),
+            excluded_domains=_parse_list("PAWS_EXCLUDED_DOMAINS"),
             sensitive_title_terms=_parse_list("PAWS_SENSITIVE_TITLE_TERMS"),
         )
         if not settings.toggle_hotkey or not settings.quit_hotkey:
