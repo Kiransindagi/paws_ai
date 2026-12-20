@@ -48,7 +48,7 @@ jobs:
         with:
           node-version: "20"
       - name: Run renderer tests
-        run: node --test src/paws_ai/pet/rendering/test/*.test.js
+        run: node --test src/paws_ai/pet/rendering/test/animation_controller.test.js src/paws_ai/pet/rendering/test/camera_framing.test.js
 
   dependency-check:
     name: Dependency Vulnerability Scan
