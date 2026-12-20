@@ -1,11 +1,22 @@
+"""Hierarchical 4-stage context-aware activity classifier.
+
+Stage A: Fast deterministic classification for idle & unambiguous signals.
+Stage B: Context-aware disambiguation (browser/title/AI-assistant/terminal/IDE)
+         plus recent-context continuity within 180 seconds.
+Stage C: Evidence-grounded LLM classification (local or consented cloud).
+Stage D: Honest ``Unknown`` when evidence is genuinely insufficient.
+"""
+
 from __future__ import annotations
 
 import json
 import math
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from paws_ai.core.taxonomy import parse_model_category
+from paws_ai.core.taxonomy import LEARNING_MODES, parse_model_category
+from paws_ai.intelligence.classification.context import classify_with_context
 from paws_ai.intelligence.models import (
     ActivityCategory,
     ActivityClassification,
@@ -17,6 +28,14 @@ from paws_ai.monitoring.models import ActivityObservation
 MAX_OCR_CHARS = 4_000
 _MODEL_EVIDENCE_FIELDS = frozenset({"application", "window_title", "ocr_text"})
 _CONTENT_EVIDENCE_FIELDS = frozenset({"window_title", "ocr_text"})
+_THINK_BLOCK_RE = re.compile(r"<think>.*?</think>\s*", re.DOTALL | re.IGNORECASE)
+_STRICT_KEYS = frozenset({"activity", "confidence", "evidence_fields"})
+_OPTIONAL_KEYS = frozenset({"secondary_category", "learning_mode", "topic", "reason"})
+
+
+def strip_thinking_blocks(text: str) -> str:
+    """Remove ``<think>...</think>`` reasoning blocks emitted by reasoning models."""
+    return _THINK_BLOCK_RE.sub("", text).strip()
 
 
 @dataclass(frozen=True)
@@ -55,6 +74,20 @@ class ActivityRuleConfig:
             0.84,
         ),
         ActivityRule(
+            ActivityCategory.DEBUGGING,
+            (
+                "pytest",
+                "traceback",
+                "assertionerror",
+                "typeerror",
+                "valueerror",
+                "stack trace",
+                "breakpoint",
+            ),
+            ("code.exe", "antigravity ide", "pycharm", "terminal", "powershell"),
+            0.85,
+        ),
+        ActivityRule(
             ActivityCategory.CODING,
             (
                 ".py",
@@ -63,6 +96,7 @@ class ActivityRuleConfig:
                 ".js",
                 ".java",
                 ".go",
+                ".rs",
                 "def ",
                 "class ",
                 "import ",
@@ -73,9 +107,11 @@ class ActivityRuleConfig:
             ),
             (
                 "code.exe",
+                "antigravity ide",
                 "visual studio code",
                 "pycharm",
                 "intellij",
+                "cursor",
                 "devenv",
                 "terminal",
                 "vim",
@@ -139,13 +175,23 @@ class ActivityRuleConfig:
                 "messages",
                 "inbox",
                 "direct message",
-                "meeting",
                 "channel",
                 "email",
             ),
             ("slack", "teams", "outlook", "discord", "mail"),
             0.8,
             require_application_match=True,
+        ),
+        ActivityRule(
+            ActivityCategory.MEETINGS,
+            (
+                "google meet",
+                "zoom meeting",
+                "teams meeting",
+                "huddle",
+                "standup",
+            ),
+            confidence=0.84,
         ),
         ActivityRule(
             ActivityCategory.ENTERTAINMENT,
@@ -194,7 +240,7 @@ class InvalidClassification(ValueError):
 
 
 class ActivityClassifier:
-    """Rule-first classifier that accepts only evidence-grounded model output."""
+    """Rule-first, context-aware classifier accepting only evidence-grounded output."""
 
     def __init__(self, rules: ActivityRuleConfig | None = None) -> None:
         self._rules = rules or ActivityRuleConfig()
@@ -206,13 +252,22 @@ class ActivityClassifier:
         *,
         use_ocr: bool = True,
     ) -> ActivityClassification:
+        # Stage A: Idle state is its own explicit category (never Unknown).
         if observation.is_idle:
             return ActivityClassification(
-                ActivityCategory.UNKNOWN,
+                ActivityCategory.IDLE,
                 1.0,
-                "The observation is marked idle.",
+                "No recent keyboard or mouse input detected.",
+                ("signal:idle",),
+                ClassificationSource.RULES,
             )
 
+        # Stage B1: Privacy-safe context-aware disambiguation (platform/title/role/OCR).
+        contextual = classify_with_context(observation, use_ocr=use_ocr)
+        if contextual is not None and contextual.confidence >= 0.75:
+            return contextual
+
+        # Stage A/B2: Configured keyword rules (for custom ActivityRuleConfig or broad OCR).
         context_fields = [observation.window_title[:500]]
         if use_ocr and not observation.ocr_suppressed_sensitive and observation.ocr_text:
             context_fields.append(observation.ocr_text[:MAX_OCR_CHARS])
@@ -255,11 +310,13 @@ class ActivityClassifier:
                 confidence,
                 "Classification matched configured activity context.",
                 tuple(dict.fromkeys(item for item in evidence if item)),
+                ClassificationSource.RULES,
             )
 
+        # Stage B3: Recent context continuity (same app + title within 180s, or unchanged screen).
         if previous is not None and self._same_recent_context(observation, previous):
             prior = previous.classification
-            if prior.category is not ActivityCategory.UNKNOWN:
+            if prior.category not in (ActivityCategory.UNKNOWN, ActivityCategory.IDLE):
                 evidence = tuple(
                     item
                     for item in (
@@ -270,12 +327,20 @@ class ActivityClassifier:
                 )
                 return ActivityClassification(
                     prior.category,
-                    min(0.74, prior.confidence * 0.9),
-                    "The recent observation has the same foreground context.",
+                    min(0.76, prior.confidence * 0.92),
+                    "Continued recent foreground context with unchanged activity.",
                     evidence,
                     ClassificationSource.CONTEXT,
+                    secondary_category=prior.secondary_category,
+                    learning_mode=prior.learning_mode,
+                    topic=prior.topic,
                 )
 
+        # Return lower-confidence contextual hint (e.g., general browsing 0.62) so Stage C refines.
+        if contextual is not None:
+            return contextual
+
+        # Stage D: Honest unknown when evidence is genuinely insufficient.
         return ActivityClassification(
             ActivityCategory.UNKNOWN,
             0.0,
@@ -312,12 +377,16 @@ class ActivityClassifier:
         categories = ", ".join(category.value for category in ActivityCategory)
         return (
             "Classify the desktop activity using only this observation JSON. "
-            "Return only one JSON object with exactly these keys: activity, "
-            "confidence, evidence_fields. activity must be one of "
-            f"{categories}; confidence must be a number from 0 to 1; "
+            "Never classify solely by executable name or bare domain — always use "
+            "window_title and ocr_text context (e.g. YouTube tutorial -> learning, "
+            "YouTube movie clip -> entertainment, terminal pytest -> debugging). "
+            "Return only one JSON object with required keys: activity, confidence, "
+            "evidence_fields. Optional keys: secondary_category, learning_mode "
+            "(passive, active, applied, research, or empty), topic, reason. "
+            f"activity must be one of {categories}; confidence must be a number from 0 to 1; "
             "evidence_fields must list one to three supplied field names whose "
             "values support the classification. Allowed names are application, "
-            "window_title, and ocr_text. Do not quote or invent evidence. "
+            "window_title, and ocr_text. Do not quote raw OCR or invent evidence. "
             "A specific activity requires window_title or ocr_text evidence; "
             "application alone is never sufficient. If the fields are empty or "
             "unclear, return activity unknown and an empty evidence_fields list.\n"
@@ -331,11 +400,17 @@ class ActivityClassifier:
         *,
         confidence_threshold: float,
         use_ocr: bool = True,
+        source: ClassificationSource = ClassificationSource.LOCAL_MODEL,
     ) -> ActivityClassification:
-        expected_keys = {"activity", "confidence", "evidence_fields"}
-        if set(response) != expected_keys:
+        keys = set(response)
+        if not _STRICT_KEYS.issubset(keys):
             raise InvalidClassification(
-                "Model response must contain only activity, confidence, and evidence_fields."
+                "Model response must contain activity, confidence, and evidence_fields."
+            )
+        unexpected = keys - _STRICT_KEYS - _OPTIONAL_KEYS
+        if unexpected:
+            raise InvalidClassification(
+                "Model response must contain only supported classification keys."
             )
 
         raw_category = response.get("activity")
@@ -396,19 +471,43 @@ class ActivityClassifier:
                 "A specific activity requires window_title or ocr_text evidence."
             )
 
+        raw_secondary = response.get("secondary_category", "")
+        secondary_category = (
+            raw_secondary.strip().lower()[:64] if isinstance(raw_secondary, str) else ""
+        )
+        raw_learning_mode = response.get("learning_mode", "")
+        learning_mode = (
+            raw_learning_mode.strip().lower()
+            if isinstance(raw_learning_mode, str)
+            and raw_learning_mode.strip().lower() in LEARNING_MODES
+            else ""
+        )
+        raw_topic = response.get("topic", "")
+        topic = " ".join(raw_topic.split())[:80] if isinstance(raw_topic, str) else ""
+        raw_reason = response.get("reason", "")
+        model_reason = " ".join(raw_reason.split())[:200] if isinstance(raw_reason, str) else ""
+
         if confidence < confidence_threshold:
             category = ActivityCategory.UNKNOWN
-        reason = (
-            "The local model reported insufficient evidence."
-            if category is ActivityCategory.UNKNOWN
-            else "The local model classified using supplied observation fields."
-        )
+            secondary_category = ""
+            learning_mode = ""
+
+        provider_label = "cloud" if source is ClassificationSource.CLOUD_MODEL else "local"
+        if category is ActivityCategory.UNKNOWN:
+            reason = f"The {provider_label} model reported insufficient evidence."
+        elif model_reason:
+            reason = model_reason
+        else:
+            reason = f"The {provider_label} model classified using supplied observation fields."
         return ActivityClassification(
             category,
             confidence,
             reason,
             evidence_fields,
-            ClassificationSource.LOCAL_MODEL,
+            source,
+            secondary_category=secondary_category,
+            learning_mode=learning_mode,
+            topic=topic,
         )
 
     @staticmethod
@@ -434,8 +533,10 @@ class ActivityClassifier:
             return False
         prior = previous.observation
         elapsed = (observation.observed_at - prior.observed_at).total_seconds()
+        same_app = observation.application.casefold() == prior.application.casefold()
+        if not (0 <= elapsed <= 180 and same_app):
+            return False
         return (
-            0 <= elapsed <= 120
-            and observation.application.casefold() == prior.application.casefold()
-            and observation.window_title.casefold() == prior.window_title.casefold()
+            observation.window_title.casefold() == prior.window_title.casefold()
+            or not observation.screen_changed
         )

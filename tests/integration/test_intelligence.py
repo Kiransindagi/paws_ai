@@ -245,9 +245,9 @@ class ActivityClassifierTests(unittest.TestCase):
                 confidence_threshold=0.7,
             )
 
-        with self.assertRaisesRegex(InvalidClassification, "only activity"):
+        with self.assertRaisesRegex(InvalidClassification, "supported classification keys"):
             self.classifier.from_model_response(
-                {**response, "evidence_fields": ["window_title"], "reason": "Claim"},
+                {**response, "evidence_fields": ["window_title"], "extra_claim": "Claim"},
                 observation,
                 confidence_threshold=0.7,
             )

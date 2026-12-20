@@ -9,7 +9,15 @@ from pathlib import Path
 
 from paws_ai.monitoring.models import ActivityObservation
 
-_SCHEMA_VERSION = 3
+_SCHEMA_VERSION = 4
+_V4_OBSERVATION_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("classification_source", "TEXT NOT NULL DEFAULT 'rules'"),
+    ("classification_reason", "TEXT NOT NULL DEFAULT ''"),
+    ("classification_evidence", "TEXT NOT NULL DEFAULT ''"),
+    ("secondary_category", "TEXT NOT NULL DEFAULT ''"),
+    ("learning_mode", "TEXT NOT NULL DEFAULT ''"),
+    ("topic", "TEXT NOT NULL DEFAULT ''"),
+)
 _DETAIL_RETENTION = timedelta(hours=24)
 _SUMMARY_RETENTION = timedelta(days=40)
 
@@ -62,7 +70,13 @@ class ActivityStore:
                     duration_seconds REAL NOT NULL,
                     is_idle INTEGER NOT NULL,
                     screen_changed INTEGER NOT NULL,
-                    ocr_suppressed_sensitive INTEGER NOT NULL
+                    ocr_suppressed_sensitive INTEGER NOT NULL,
+                    classification_source TEXT NOT NULL DEFAULT 'rules',
+                    classification_reason TEXT NOT NULL DEFAULT '',
+                    classification_evidence TEXT NOT NULL DEFAULT '',
+                    secondary_category TEXT NOT NULL DEFAULT '',
+                    learning_mode TEXT NOT NULL DEFAULT '',
+                    topic TEXT NOT NULL DEFAULT ''
                 );
                 CREATE INDEX IF NOT EXISTS idx_observations_time
                     ON activity_observations(observed_at_utc);
@@ -127,20 +141,25 @@ class ActivityStore:
                     ON memory_embeddings(provider_id, embedding_dimension);
                 """
             )
-            if version == 1:
+            if version < _SCHEMA_VERSION:
                 columns = {
                     row["name"]
                     for row in connection.execute(
                         "PRAGMA table_info(activity_observations)"
                     ).fetchall()
                 }
-                if "ocr_confidence" not in columns:
+                if version == 1 and "ocr_confidence" not in columns:
                     connection.execute(
                         """
                         ALTER TABLE activity_observations
                         ADD COLUMN ocr_confidence REAL NOT NULL DEFAULT 0.0
                         """
                     )
+                for col_name, col_def in _V4_OBSERVATION_COLUMNS:
+                    if col_name not in columns:
+                        connection.execute(
+                            f"ALTER TABLE activity_observations ADD COLUMN {col_name} {col_def}"
+                        )
             connection.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
 
     def add_observation(self, observation: ActivityObservation) -> int:
@@ -153,8 +172,10 @@ class ActivityStore:
                     observed_at_utc, local_date, application, process_name,
                     window_title, ocr_text, activity_category, confidence,
                     ocr_confidence, duration_seconds, is_idle, screen_changed,
-                    ocr_suppressed_sensitive
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ocr_suppressed_sensitive, classification_source,
+                    classification_reason, classification_evidence,
+                    secondary_category, learning_mode, topic
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     observed_at_utc,
@@ -170,6 +191,12 @@ class ActivityStore:
                     int(observation.is_idle),
                     int(observation.screen_changed),
                     int(observation.ocr_suppressed_sensitive),
+                    observation.classification_source,
+                    observation.classification_reason,
+                    json.dumps(list(observation.classification_evidence), ensure_ascii=True),
+                    observation.secondary_category,
+                    observation.learning_mode,
+                    observation.topic,
                 ),
             )
             rowid = cursor.lastrowid
@@ -182,6 +209,13 @@ class ActivityStore:
         observation_id: int,
         category: str,
         confidence: float,
+        *,
+        source: str = "rules",
+        reason: str = "",
+        evidence: tuple[str, ...] = (),
+        secondary_category: str = "",
+        learning_mode: str = "",
+        topic: str = "",
     ) -> bool:
         if observation_id <= 0:
             raise ValueError("Observation ID must be positive.")
@@ -194,14 +228,28 @@ class ActivityStore:
             or not 0.0 <= confidence <= 1.0
         ):
             raise ValueError("Activity confidence must be between zero and one.")
+        evidence_json = json.dumps(list(evidence[:8]), ensure_ascii=True)
         with self._connect() as connection:
             cursor = connection.execute(
                 """
                 UPDATE activity_observations
-                SET activity_category = ?, confidence = ?
+                SET activity_category = ?, confidence = ?,
+                    classification_source = ?, classification_reason = ?,
+                    classification_evidence = ?, secondary_category = ?,
+                    learning_mode = ?, topic = ?
                 WHERE id = ?
                 """,
-                (category, float(confidence), observation_id),
+                (
+                    category,
+                    float(confidence),
+                    source.strip() or "rules",
+                    reason.strip()[:300],
+                    evidence_json,
+                    secondary_category.strip()[:64],
+                    learning_mode.strip()[:32],
+                    topic.strip()[:80],
+                    observation_id,
+                ),
             )
             return cursor.rowcount == 1
 
@@ -302,30 +350,51 @@ class ActivityStore:
                 SELECT observed_at_utc, application, process_name, window_title,
                        ocr_text, activity_category, confidence, ocr_confidence,
                        duration_seconds,
-                       is_idle, screen_changed, ocr_suppressed_sensitive
+                       is_idle, screen_changed, ocr_suppressed_sensitive,
+                       classification_source, classification_reason,
+                       classification_evidence, secondary_category,
+                       learning_mode, topic
                 FROM activity_observations
                 WHERE local_date = ?
                 ORDER BY observed_at_utc
                 """,
                 (summary_date.isoformat(),),
             ).fetchall()
-        return [
-            ActivityObservation(
-                observed_at=datetime.fromisoformat(row["observed_at_utc"]),
-                application=row["application"],
-                process_name=row["process_name"],
-                window_title=row["window_title"],
-                ocr_text=row["ocr_text"],
-                activity_category=row["activity_category"],
-                confidence=row["confidence"],
-                ocr_confidence=row["ocr_confidence"],
-                duration_seconds=row["duration_seconds"],
-                is_idle=bool(row["is_idle"]),
-                screen_changed=bool(row["screen_changed"]),
-                ocr_suppressed_sensitive=bool(row["ocr_suppressed_sensitive"]),
+        observations: list[ActivityObservation] = []
+        for row in rows:
+            raw_ev = row["classification_evidence"]
+            try:
+                parsed_ev = json.loads(raw_ev) if raw_ev else []
+                evidence = (
+                    tuple(str(item) for item in parsed_ev if isinstance(item, str))
+                    if isinstance(parsed_ev, list)
+                    else ()
+                )
+            except (TypeError, ValueError):
+                evidence = ()
+            observations.append(
+                ActivityObservation(
+                    observed_at=datetime.fromisoformat(row["observed_at_utc"]),
+                    application=row["application"],
+                    process_name=row["process_name"],
+                    window_title=row["window_title"],
+                    ocr_text=row["ocr_text"],
+                    activity_category=row["activity_category"],
+                    confidence=row["confidence"],
+                    ocr_confidence=row["ocr_confidence"],
+                    duration_seconds=row["duration_seconds"],
+                    is_idle=bool(row["is_idle"]),
+                    screen_changed=bool(row["screen_changed"]),
+                    ocr_suppressed_sensitive=bool(row["ocr_suppressed_sensitive"]),
+                    classification_source=row["classification_source"] or "rules",
+                    classification_reason=row["classification_reason"] or "",
+                    classification_evidence=evidence,
+                    secondary_category=row["secondary_category"] or "",
+                    learning_mode=row["learning_mode"] or "",
+                    topic=row["topic"] or "",
+                )
             )
-            for row in rows
-        ]
+        return observations
 
     def commit_daily_summary(self, summary: DailySummary) -> None:
         with self._connect() as connection:

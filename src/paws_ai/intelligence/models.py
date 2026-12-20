@@ -11,8 +11,9 @@ from paws_ai.monitoring.models import ActivityObservation
 
 class ClassificationSource(StrEnum):
     RULES = "rules"
-    LOCAL_MODEL = "local_model"
     CONTEXT = "context"
+    LOCAL_MODEL = "local_model"
+    CLOUD_MODEL = "cloud_model"
 
 
 class ProductivitySignal(StrEnum):
@@ -30,6 +31,9 @@ class ActivityClassification:
     reason: str
     evidence: tuple[str, ...] = ()
     source: ClassificationSource = ClassificationSource.RULES
+    secondary_category: str = ""
+    learning_mode: str = ""
+    topic: str = ""
 
     def __post_init__(self) -> None:
         if not math.isfinite(self.confidence) or not 0.0 <= self.confidence <= 1.0:
@@ -69,7 +73,7 @@ class FocusPeriod:
 
 @dataclass(frozen=True)
 class InferenceStatus:
-    """Observable status of local AI inference (no prompt or OCR content)."""
+    """Observable status of AI inference (no prompt or OCR content)."""
 
     state: str
     reason: str
@@ -82,3 +86,7 @@ class InferenceStatus:
     skipped_count: int = 0
     failure_count: int = 0
     success_count: int = 0
+    connection_state: str = "unknown"
+    model_loaded: bool = False
+    last_success_at: str = ""
+    banner_message: str = ""

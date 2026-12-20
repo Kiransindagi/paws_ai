@@ -45,7 +45,7 @@ class TestAnalyticsClassification:
         from paws_ai.intelligence.analytics.engine import _classify_productivity
 
         assert _classify_productivity("entertainment") == "unproductive"
-        assert _classify_productivity("browsing") == "unproductive"
+        assert _classify_productivity("social_media") == "unproductive"
 
     def test_neutral_categories(self) -> None:
         from paws_ai.intelligence.analytics.engine import _classify_productivity
@@ -53,7 +53,9 @@ class TestAnalyticsClassification:
         assert _classify_productivity("communication") == "neutral"
         assert _classify_productivity("administrative") == "neutral"
         assert _classify_productivity("data_entry") == "neutral"
-        assert _classify_productivity("reading") == "neutral"
+        assert _classify_productivity("browsing") == "neutral"
+        assert _classify_productivity("meetings") == "neutral"
+        assert _classify_productivity("idle") == "neutral"
 
     def test_unknown_is_neutral(self) -> None:
         from paws_ai.intelligence.analytics.engine import _classify_productivity

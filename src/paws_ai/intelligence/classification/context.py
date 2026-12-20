@@ -1,0 +1,950 @@
+"""Privacy-safe contextual signal extraction for activity classification.
+
+Never classifies a window solely from its executable name or bare domain.
+Extracts normalized app roles, platform hints, generic topic tags, and
+privacy-safe evidence descriptors (never persisting raw OCR text).
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from paws_ai.core.taxonomy import ActivityCategory
+from paws_ai.intelligence.models import ActivityClassification, ClassificationSource
+from paws_ai.monitoring.models import ActivityObservation
+
+_BROWSER_PROCESSES = frozenset(
+    {
+        "msedge.exe",
+        "chrome.exe",
+        "firefox.exe",
+        "brave.exe",
+        "arc.exe",
+        "opera.exe",
+        "vivaldi.exe",
+    }
+)
+_IDE_PROCESSES = frozenset(
+    {
+        "code.exe",
+        "antigravity ide.exe",
+        "cursor.exe",
+        "pycharm64.exe",
+        "pycharm.exe",
+        "idea64.exe",
+        "devenv.exe",
+        "zed.exe",
+        "sublime_text.exe",
+        "webstorm64.exe",
+        "clion64.exe",
+    }
+)
+_TERMINAL_PROCESSES = frozenset(
+    {
+        "windowsterminal.exe",
+        "wt.exe",
+        "pwsh.exe",
+        "powershell.exe",
+        "cmd.exe",
+        "mintty.exe",
+        "wezterm-gui.exe",
+        "alacritty.exe",
+        "conhost.exe",
+    }
+)
+_AI_ASSISTANT_APPS = frozenset(
+    {
+        "chatgpt classic.exe",
+        "chatgpt.exe",
+        "claude.exe",
+    }
+)
+_DESIGN_APPS = frozenset(
+    {
+        "figma.exe",
+        "photoshop.exe",
+        "illustrator.exe",
+        "blender.exe",
+        "canva.exe",
+        "affinity.exe",
+    }
+)
+_WRITING_APPS = frozenset(
+    {
+        "winword.exe",
+        "obsidian.exe",
+        "notion.exe",
+        "onenote.exe",
+        "typora.exe",
+        "wordpad.exe",
+    }
+)
+_DATA_APPS = frozenset(
+    {
+        "excel.exe",
+        "powerbi.exe",
+        "pbidesktop.exe",
+        "tableau.exe",
+        "rstudio.exe",
+    }
+)
+_MEETING_APPS = frozenset(
+    {
+        "zoom.exe",
+        "webex.exe",
+    }
+)
+_CHAT_APPS = frozenset(
+    {
+        "slack.exe",
+        "discord.exe",
+        "outlook.exe",
+        "thunderbird.exe",
+        "telegram.exe",
+        "whatsapp.exe",
+        "teams.exe",
+        "ms-teams.exe",
+    }
+)
+
+_BROWSER_SUFFIX_RE = re.compile(
+    r"\s*[-—|]\s*(?:microsoft\s+edge|google\s+chrome|mozilla\s+firefox|brave|arc|opera|personal)\s*$",
+    re.IGNORECASE,
+)
+_DOMAIN_RE = re.compile(
+    r"\b([a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|io|dev|ai|edu|gov|net|app))\b",
+    re.IGNORECASE,
+)
+_CODE_FILE_RE = re.compile(
+    r"\b[\w.-]+\.(?:py|ts|tsx|js|jsx|rs|go|cpp|cc|c|h|hpp|java|cs|rb|php|sql|html|css|scss|toml|yaml|yml|json|sh|ps1)\b",
+    re.IGNORECASE,
+)
+_DOC_FILE_RE = re.compile(
+    r"\b[\w.-]+\.(?:md|markdown|rst|txt|docx|odt|tex)\b",
+    re.IGNORECASE,
+)
+_DATA_FILE_RE = re.compile(
+    r"\b[\w.-]+\.(?:ipynb|csv|parquet|xlsx|pbix)\b",
+    re.IGNORECASE,
+)
+
+# Educational vs entertainment cues for video/browser platforms
+_LEARNING_VIDEO_CUES = (
+    "tutorial",
+    "for beginners",
+    "course",
+    "lecture",
+    "explained",
+    "crash course",
+    "bootcamp",
+    "workshop",
+    "lesson",
+    "walkthrough",
+    "how to",
+    "full guide",
+    "deep dive",
+    "programming",
+    "coding",
+    "python",
+    "javascript",
+    "typescript",
+    "machine learning",
+    "deep learning",
+    "neural network",
+    "transformer",
+    "algorithm",
+    "data structures",
+    "system design",
+    "calculus",
+    "linear algebra",
+    "statistics",
+    "sql ",
+    "docker",
+    "kubernetes",
+    "git ",
+    "stanford",
+    "mit ocw",
+    "3blue1brown",
+    "freecodecamp",
+    "cs50",
+    "andrew ng",
+    "karpathy",
+    "certification",
+    "study",
+)
+_ENTERTAINMENT_CUES = (
+    "funny",
+    "movie",
+    "scene",
+    "scenes",
+    "trailer",
+    "comedy",
+    "prank",
+    "vlog",
+    "music video",
+    "official video",
+    "official audio",
+    "lyrics",
+    "gameplay",
+    "let's play",
+    "walkthrough part",
+    "highlights",
+    "reaction",
+    "memes",
+    "meme",
+    "shorts",
+    "episode",
+    "season ",
+    "netflix",
+    "stand-up",
+    "stand up",
+    "soundtrack",
+    "song",
+    "album",
+    "twitch stream",
+    "live stream",
+)
+_RESEARCH_CUES = (
+    "arxiv",
+    "doi:",
+    "preprint",
+    "attention is all you need",
+    "conference paper",
+    "journal article",
+    "proceedings",
+    "scholar.google",
+    "google scholar",
+    "pubmed",
+    "ieee",
+    "acm digital",
+    "neurips",
+    "icml",
+    "iclr",
+    "cvpr",
+    "literature review",
+    "methodology",
+    "bibliography",
+    "citation",
+    "whitepaper",
+    "research paper",
+    "abstract",
+    "empirical study",
+)
+_DOCS_CUES = (
+    "docs.python.org",
+    "developer.mozilla.org",
+    "mdn web docs",
+    "mdn",
+    "readthedocs",
+    "api reference",
+    "documentation",
+    "reference guide",
+    "specification",
+    "rfc ",
+    "user guide",
+    "developer guide",
+    "changelog",
+    "release notes",
+    "pytorch.org/docs",
+    "scikit-learn.org",
+    "fastapi.tiangolo",
+    "doc.qt.io",
+)
+_DEBUGGING_CUES = (
+    "pytest",
+    "traceback",
+    "assertionerror",
+    "typeerror",
+    "valueerror",
+    "attributeerror",
+    "keyerror",
+    "importerror",
+    "modulenotfounderror",
+    "syntaxerror",
+    "exception",
+    "stack trace",
+    "breakpoint",
+    "debugger",
+    "pdb",
+    "gdb",
+    "segfault",
+    "failed",
+    "error:",
+    "fix bug",
+    "bugfix",
+    "debug",
+    "unit test",
+)
+_TERMINAL_CODING_CUES = (
+    "git ",
+    "npm ",
+    "node ",
+    "pip ",
+    "python ",
+    "cargo ",
+    "rustc",
+    "docker ",
+    "kubectl ",
+    "uvicorn",
+    "ruff ",
+    "mypy ",
+    "make ",
+    "cmake",
+    "build",
+    "compile",
+    "virtualenv",
+    ".venv",
+    "def ",
+    "class ",
+    "import ",
+)
+_DATA_ANALYSIS_CUES = (
+    "pandas",
+    "numpy",
+    "dataframe",
+    "dataset",
+    "jupyter",
+    "notebook",
+    "regression",
+    "classification model",
+    "model training",
+    "scatter plot",
+    "histogram",
+    "pivot table",
+    "power bi",
+    "tableau",
+    "sql query",
+    "metrics",
+    "cohort",
+    "matplotlib",
+    "seaborn",
+    "scikit",
+    "pytorch",
+    "tensorflow",
+    "eval",
+)
+_AI_LEARNING_CUES = (
+    "neural network",
+    "transformer",
+    "machine learning",
+    "deep learning",
+    "explain",
+    "what is",
+    "how does",
+    "understand",
+    "learn",
+    "concept",
+    "algorithm",
+    "intuition",
+    "study",
+    "quiz",
+    "flashcard",
+    "math",
+    "calculus",
+    "probability",
+    "statistics",
+    "python",
+    "sql",
+    "architecture",
+    "summarize",
+    "tutorial",
+)
+_SOCIAL_PLATFORMS = (
+    "x / twitter",
+    "twitter",
+    "instagram",
+    "tiktok",
+    "facebook",
+    "threads",
+    "snapchat",
+)
+_MEETING_CUES = (
+    "google meet",
+    "zoom meeting",
+    "teams meeting",
+    "huddle",
+    "standup",
+    "video call",
+    "joining meeting",
+    "meet.google.com",
+)
+_JOB_SEARCH_CUES = (
+    "job opening",
+    "job search",
+    "linkedin jobs",
+    "indeed",
+    "glassdoor",
+    "greenhouse",
+    "lever.co",
+    "career opportunities",
+    "resume builder",
+    "application status",
+    "interview scheduled",
+    "apply now",
+    "careers",
+)
+_WRITING_CUES = (
+    "google docs",
+    "notion",
+    "obsidian",
+    "draft",
+    "essay",
+    "blog post",
+    "proposal",
+    "notes",
+    "meeting notes",
+    "article draft",
+    "readme",
+    "documentation draft",
+)
+_DESIGN_CUES = (
+    "figma",
+    "wireframe",
+    "prototype",
+    "ui kit",
+    "design system",
+    "mockup",
+    "blender",
+    "photoshop",
+    "illustrator",
+    "canva",
+    "storyboard",
+)
+
+# Generic privacy-safe topic labels inferred from matched cues (never raw OCR dumps).
+_TOPIC_MAP: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("neural network", "transformer", "attention is all you need"), "Neural Networks"),
+    (("machine learning", "deep learning", "scikit", "pytorch", "tensorflow"), "Machine Learning"),
+    (("python", ".py", "pytest", "pandas", "numpy"), "Python"),
+    (("javascript", "typescript", ".ts", ".js", "node ", "npm "), "JavaScript / TypeScript"),
+    (("sql", "dataframe", "dataset", "pivot table", "power bi", "tableau"), "Data Analysis"),
+    (("algorithm", "data structures", "calculus", "linear algebra", "statistics"), "CS & Math"),
+    (("docker", "kubernetes", "kubectl", "ci/cd"), "DevOps"),
+    (("system design", "architecture"), "System Design"),
+    (("git ", "ruff", "mypy"), "Software Engineering"),
+    (("arxiv", "doi:", "preprint", "research paper", "conference paper"), "Research Paper"),
+    (("docs.python.org", "mdn", "api reference", "documentation", "readthedocs"), "Documentation"),
+    (("figma", "wireframe", "prototype", "ui kit", "design system"), "UI / UX Design"),
+)
+
+_GENERIC_WINDOW_TITLES = frozenset(
+    {
+        "",
+        "new tab",
+        "untitled",
+        "home",
+        "welcome",
+        "powershell",
+        "windows powershell",
+        "command prompt",
+        "terminal",
+        "youtube",
+        "chatgpt",
+        "chatgpt classic",
+        "claude",
+        "gemini",
+        "google",
+        "search",
+        "settings",
+        "microsoft edge",
+        "google chrome",
+        "firefox",
+        "antigravity ide",
+        "visual studio code",
+        "loading...",
+    }
+)
+
+
+@dataclass(frozen=True)
+class ObservationSignals:
+    """Normalized, privacy-safe signals extracted from an activity observation."""
+
+    process_lower: str
+    app_role: str
+    clean_title: str
+    title_lower: str
+    platform: str
+    domain: str
+    has_ocr: bool
+    has_meaningful_title: bool
+    topic: str
+    is_generic_title: bool
+
+
+def _clean_browser_title(raw_title: str) -> str:
+    return _BROWSER_SUFFIX_RE.sub("", raw_title.strip()).strip()
+
+
+def _detect_app_role(process_lower: str, title_lower: str) -> str:
+    if process_lower in _BROWSER_PROCESSES:
+        return "browser"
+    if process_lower in _IDE_PROCESSES:
+        return "ide"
+    if process_lower in _TERMINAL_PROCESSES:
+        return "terminal"
+    if process_lower in _AI_ASSISTANT_APPS:
+        return "ai_assistant"
+    if process_lower in {"python.exe", "pythonw.exe"}:
+        return "python_app"
+    if process_lower in _DESIGN_APPS:
+        return "design"
+    if process_lower in _WRITING_APPS:
+        return "writing"
+    if process_lower in _DATA_APPS:
+        return "data"
+    if process_lower in _MEETING_APPS:
+        return "meeting"
+    if process_lower in _CHAT_APPS:
+        return "communication"
+    if process_lower == "explorer.exe":
+        return "file_manager"
+    if process_lower in {"systemsettings.exe", "taskmgr.exe", "control.exe"}:
+        return "system"
+    if "visual studio code" in title_lower or "antigravity ide" in title_lower:
+        return "ide"
+    return "other"
+
+
+def _detect_platform(title_lower: str, domain: str) -> str:
+    if "youtube" in title_lower or "youtube.com" in domain or "youtu.be" in domain:
+        return "youtube"
+    if "arxiv" in title_lower or "arxiv.org" in domain:
+        return "arxiv"
+    if "github" in title_lower or "github.com" in domain:
+        return "github"
+    if "stackoverflow" in title_lower or "stack overflow" in title_lower:
+        return "stackoverflow"
+    if "chatgpt" in title_lower or "openai.com" in domain:
+        return "chatgpt"
+    if "claude" in title_lower:
+        return "claude"
+    if "gemini" in title_lower:
+        return "gemini"
+    if any(p in title_lower for p in ("coursera", "udemy", "edx", "khan academy", "freecodecamp")):
+        return "course_platform"
+    if "wikipedia" in title_lower:
+        return "wikipedia"
+    if any(d in title_lower or d in domain for d in ("docs.python.org", "mdn", "readthedocs")):
+        return "documentation"
+    if "google docs" in title_lower:
+        return "google_docs"
+    if "figma" in title_lower:
+        return "figma"
+    if "google meet" in title_lower or "meet.google.com" in domain:
+        return "google_meet"
+    if "linkedin" in title_lower or "linkedin.com" in domain:
+        return "linkedin"
+    if "reddit" in title_lower or "reddit.com" in domain:
+        return "reddit"
+    if "netflix" in title_lower or "twitch" in title_lower:
+        return "streaming"
+    if any(p in title_lower for p in _SOCIAL_PLATFORMS):
+        return "social"
+    return ""
+
+
+def _infer_topic(combined_lower: str) -> str:
+    for cues, label in _TOPIC_MAP:
+        if any(cue in combined_lower for cue in cues):
+            return label
+    return ""
+
+
+def _any_cue(text: str, cues: tuple[str, ...]) -> bool:
+    return any(cue in text for cue in cues)
+
+
+def extract_signals(
+    observation: ActivityObservation,
+    *,
+    use_ocr: bool = True,
+) -> ObservationSignals:
+    """Extract normalized, privacy-safe contextual signals from ``observation``."""
+    process_lower = (observation.process_name or observation.application or "").strip().casefold()
+    raw_title = (observation.window_title or "").strip()[:500]
+    clean_title = _clean_browser_title(raw_title)
+    title_lower = clean_title.casefold()
+    ocr_text = (
+        observation.ocr_text[:4_000].casefold()
+        if use_ocr and not observation.ocr_suppressed_sensitive and observation.ocr_text
+        else ""
+    )
+    domain_match = _DOMAIN_RE.search(clean_title)
+    domain = domain_match.group(1).casefold() if domain_match else ""
+    app_role = _detect_app_role(process_lower, title_lower)
+    platform = _detect_platform(title_lower, domain)
+    combined = f"{title_lower}\n{ocr_text}" if ocr_text else title_lower
+    is_generic = title_lower in _GENERIC_WINDOW_TITLES or len(title_lower) < 3
+    return ObservationSignals(
+        process_lower=process_lower,
+        app_role=app_role,
+        clean_title=clean_title,
+        title_lower=title_lower,
+        platform=platform,
+        domain=domain,
+        has_ocr=bool(ocr_text.strip()),
+        has_meaningful_title=not is_generic,
+        topic=_infer_topic(combined),
+        is_generic_title=is_generic,
+    )
+
+
+def classify_with_context(
+    observation: ActivityObservation,
+    *,
+    use_ocr: bool = True,
+) -> ActivityClassification | None:
+    """Stage A/B deterministic context-aware classification.
+
+    Returns ``None`` when evidence is ambiguous or insufficient so the caller
+    can continue to Stage C (LLM) or Stage D (honest ``Unknown``).
+    Never copies raw OCR text into persisted reason/evidence strings.
+    """
+    signals = extract_signals(observation, use_ocr=use_ocr)
+    ocr_lower = (
+        observation.ocr_text[:4_000].casefold()
+        if use_ocr and not observation.ocr_suppressed_sensitive and observation.ocr_text
+        else ""
+    )
+    combined = f"{signals.title_lower}\n{ocr_lower}" if ocr_lower else signals.title_lower
+    source_tag = "window title + OCR" if signals.has_ocr else "window title"
+
+    # 1. Explicit video / YouTube disambiguation (NEVER classify YouTube by domain alone)
+    if signals.platform == "youtube":
+        if _any_cue(combined, _LEARNING_VIDEO_CUES):
+            return ActivityClassification(
+                category=ActivityCategory.LEARNING,
+                confidence=0.86,
+                reason=f"Educational video cues detected in {source_tag}.",
+                evidence=("platform:youtube", f"source:{source_tag}", "cues:educational_video"),
+                source=ClassificationSource.RULES,
+                secondary_category="educational_video",
+                learning_mode="passive",
+                topic=signals.topic or "Tutorial",
+            )
+        if _any_cue(combined, _ENTERTAINMENT_CUES):
+            return ActivityClassification(
+                category=ActivityCategory.ENTERTAINMENT,
+                confidence=0.85,
+                reason=f"Entertainment video cues detected in {source_tag}.",
+                evidence=("platform:youtube", f"source:{source_tag}", "cues:entertainment"),
+                source=ClassificationSource.RULES,
+                secondary_category="video",
+            )
+        return None  # Bare YouTube or ambiguous title -> Stage C or Unknown
+
+    # 2. Streaming platforms with explicit entertainment context
+    if signals.platform == "streaming":
+        if signals.has_meaningful_title or signals.has_ocr:
+            return ActivityClassification(
+                category=ActivityCategory.ENTERTAINMENT,
+                confidence=0.84,
+                reason=f"Streaming entertainment cues detected in {source_tag}.",
+                evidence=(f"platform:{signals.platform}", f"source:{source_tag}"),
+                source=ClassificationSource.RULES,
+            )
+        return None
+
+    # 3. Research papers & academic platforms
+    if signals.platform == "arxiv" or _any_cue(combined, _RESEARCH_CUES):
+        return ActivityClassification(
+            category=ActivityCategory.RESEARCH,
+            confidence=0.87,
+            reason=f"Research paper cues detected in {source_tag}.",
+            evidence=(f"source:{source_tag}", "cues:research_paper"),
+            source=ClassificationSource.RULES,
+            secondary_category="reading",
+            learning_mode="research",
+            topic=signals.topic or "Research Paper",
+        )
+
+    # 4. Technical documentation reading
+    if signals.platform == "documentation" or _any_cue(combined, _DOCS_CUES):
+        return ActivityClassification(
+            category=ActivityCategory.READING,
+            confidence=0.83,
+            reason=f"Technical documentation cues detected in {source_tag}.",
+            evidence=(f"source:{source_tag}", "cues:documentation"),
+            source=ClassificationSource.RULES,
+            secondary_category="documentation",
+            learning_mode="research",
+            topic=signals.topic or "Documentation",
+        )
+
+    # 5. Structured online course platforms
+    if signals.platform == "course_platform" and (signals.has_meaningful_title or signals.has_ocr):
+        return ActivityClassification(
+            category=ActivityCategory.LEARNING,
+            confidence=0.86,
+            reason=f"Online course platform activity detected in {source_tag}.",
+            evidence=("platform:course", f"source:{source_tag}"),
+            source=ClassificationSource.RULES,
+            secondary_category="course",
+            learning_mode="passive",
+            topic=signals.topic or "Online Course",
+        )
+
+    # 6. Job search (check before generic LinkedIn social classification)
+    if _any_cue(combined, _JOB_SEARCH_CUES):
+        return ActivityClassification(
+            category=ActivityCategory.JOB_SEARCH,
+            confidence=0.84,
+            reason=f"Job search cues detected in {source_tag}.",
+            evidence=(f"source:{source_tag}", "cues:job_search"),
+            source=ClassificationSource.RULES,
+        )
+
+    # 7. AI-assisted learning / debugging / development
+    if signals.app_role == "ai_assistant" or signals.platform in {"chatgpt", "claude", "gemini"}:
+        if _any_cue(combined, _DEBUGGING_CUES):
+            return ActivityClassification(
+                category=ActivityCategory.DEBUGGING,
+                confidence=0.82,
+                reason=f"AI-assisted debugging cues detected in {source_tag}.",
+                evidence=("role:ai_assistant", f"source:{source_tag}", "cues:debugging"),
+                source=ClassificationSource.RULES,
+                secondary_category="ai_assisted_development",
+                learning_mode="active",
+                topic=signals.topic or "Debugging",
+            )
+        if _any_cue(combined, _AI_LEARNING_CUES):
+            return ActivityClassification(
+                category=ActivityCategory.LEARNING,
+                confidence=0.82,
+                reason=f"AI-assisted learning discussion cues detected in {source_tag}.",
+                evidence=("role:ai_assistant", f"source:{source_tag}", "cues:learning"),
+                source=ClassificationSource.RULES,
+                secondary_category="ai_assisted_learning",
+                learning_mode="active",
+                topic=signals.topic or "AI-Assisted Learning",
+            )
+        return None  # Bare ChatGPT / generic title -> Stage C or Unknown
+
+    # 8. Meetings
+    if signals.app_role == "meeting" or _any_cue(combined, _MEETING_CUES):
+        return ActivityClassification(
+            category=ActivityCategory.MEETINGS,
+            confidence=0.85,
+            reason=f"Meeting context detected in {source_tag}.",
+            evidence=(f"source:{source_tag}", "cues:meeting"),
+            source=ClassificationSource.RULES,
+        )
+
+    # 9. Terminals & shells (NEVER classify bare terminal as coding/unknown blindly)
+    if signals.app_role == "terminal":
+        if _any_cue(combined, _DEBUGGING_CUES):
+            return ActivityClassification(
+                category=ActivityCategory.DEBUGGING,
+                confidence=0.85,
+                reason=f"Terminal test/error debugging cues detected in {source_tag}.",
+                evidence=("role:terminal", f"source:{source_tag}", "cues:debugging"),
+                source=ClassificationSource.RULES,
+                secondary_category="development",
+                learning_mode="active",
+                topic=signals.topic or "Testing & Debugging",
+            )
+        if _any_cue(combined, _TERMINAL_CODING_CUES) or _CODE_FILE_RE.search(combined):
+            return ActivityClassification(
+                category=ActivityCategory.CODING,
+                confidence=0.82,
+                reason=f"Terminal development command cues detected in {source_tag}.",
+                evidence=("role:terminal", f"source:{source_tag}", "cues:development"),
+                source=ClassificationSource.RULES,
+                secondary_category="terminal_development",
+                learning_mode="applied",
+                topic=signals.topic or "Project Development",
+            )
+        return None  # Bare PowerShell/CMD with no content -> Stage C or Unknown
+
+    # 10. IDEs / code editors (require file, code, or workspace title context!)
+    if signals.app_role == "ide":
+        if _any_cue(combined, _DEBUGGING_CUES):
+            return ActivityClassification(
+                category=ActivityCategory.DEBUGGING,
+                confidence=0.85,
+                reason=f"IDE debugging/test cues detected in {source_tag}.",
+                evidence=("role:ide", f"source:{source_tag}", "cues:debugging"),
+                source=ClassificationSource.RULES,
+                secondary_category="development",
+                learning_mode="active",
+                topic=signals.topic or "Testing & Debugging",
+            )
+        if _DATA_FILE_RE.search(combined) or _any_cue(combined, _DATA_ANALYSIS_CUES):
+            return ActivityClassification(
+                category=ActivityCategory.DATA_ANALYSIS,
+                confidence=0.84,
+                reason=f"Data analysis notebook/library cues detected in {source_tag}.",
+                evidence=("role:ide", f"source:{source_tag}", "cues:data_analysis"),
+                source=ClassificationSource.RULES,
+                learning_mode="applied",
+                topic=signals.topic or "Data Analysis",
+            )
+        if _DOC_FILE_RE.search(signals.title_lower) and not _CODE_FILE_RE.search(
+            signals.title_lower
+        ):
+            return ActivityClassification(
+                category=ActivityCategory.WRITING,
+                confidence=0.82,
+                reason=f"Document/Markdown editing detected in {source_tag}.",
+                evidence=("role:ide", f"source:{source_tag}", "cues:document_file"),
+                source=ClassificationSource.RULES,
+                learning_mode="applied",
+                topic=signals.topic or "Technical Writing",
+            )
+        if _CODE_FILE_RE.search(combined) or any(
+            tok in combined for tok in ("def ", "class ", "import ", "function ", "return ")
+        ):
+            return ActivityClassification(
+                category=ActivityCategory.CODING,
+                confidence=0.88,
+                reason=f"Source code editing context detected in {source_tag}.",
+                evidence=("role:ide", f"source:{source_tag}", "cues:source_code"),
+                source=ClassificationSource.RULES,
+                learning_mode="applied",
+                topic=signals.topic or "Software Development",
+            )
+        # Workspace title like "PAWS AI - Antigravity IDE" (not bare app splash screen)
+        if signals.has_meaningful_title and " - " in signals.clean_title:
+            return ActivityClassification(
+                category=ActivityCategory.CODING,
+                confidence=0.76,
+                reason="Active IDE project workspace title detected.",
+                evidence=("role:ide", "source:workspace_title"),
+                source=ClassificationSource.RULES,
+                secondary_category="workspace",
+                learning_mode="applied",
+                topic=signals.topic or "Software Development",
+            )
+        return None  # Bare IDE splash -> Unknown
+
+    # 11. Design apps/platforms
+    if (signals.app_role == "design" or signals.platform == "figma") and (
+        signals.has_meaningful_title or _any_cue(combined, _DESIGN_CUES)
+    ):
+        return ActivityClassification(
+            category=ActivityCategory.DESIGN,
+            confidence=0.82,
+            reason=f"Design workspace cues detected in {source_tag}.",
+            evidence=(f"source:{source_tag}", "cues:design"),
+            source=ClassificationSource.RULES,
+            topic=signals.topic or "UI / UX Design",
+        )
+
+    # 12. Data analysis apps
+    if signals.app_role == "data" and _any_cue(combined, _DATA_ANALYSIS_CUES):
+        return ActivityClassification(
+            category=ActivityCategory.DATA_ANALYSIS,
+            confidence=0.82,
+            reason=f"Data analysis cues detected in {source_tag}.",
+            evidence=(f"source:{source_tag}", "cues:data_analysis"),
+            source=ClassificationSource.RULES,
+            learning_mode="applied",
+            topic=signals.topic or "Data Analysis",
+        )
+
+    # 13. Writing / notes apps
+    if (signals.app_role == "writing" or signals.platform == "google_docs") and (
+        signals.has_meaningful_title or _any_cue(combined, _WRITING_CUES)
+    ):
+        return ActivityClassification(
+            category=ActivityCategory.WRITING,
+            confidence=0.80,
+            reason=f"Writing/note-taking cues detected in {source_tag}.",
+            evidence=(f"source:{source_tag}", "cues:writing"),
+            source=ClassificationSource.RULES,
+            learning_mode="active" if signals.app_role == "writing" else "",
+            topic=signals.topic or "Writing & Notes",
+        )
+
+    # 14. GitHub / Stack Overflow in browser
+    if signals.platform == "github" and (signals.has_meaningful_title or signals.has_ocr):
+        return ActivityClassification(
+            category=ActivityCategory.CODING,
+            confidence=0.79,
+            reason=f"Code repository browsing cues detected in {source_tag}.",
+            evidence=("platform:github", f"source:{source_tag}"),
+            source=ClassificationSource.RULES,
+            secondary_category="research",
+            learning_mode="research",
+            topic=signals.topic or "Software Engineering",
+        )
+    if signals.platform == "stackoverflow" and (signals.has_meaningful_title or signals.has_ocr):
+        return ActivityClassification(
+            category=ActivityCategory.DEBUGGING,
+            confidence=0.80,
+            reason=f"Technical Q&A debugging cues detected in {source_tag}.",
+            evidence=("platform:stackoverflow", f"source:{source_tag}"),
+            source=ClassificationSource.RULES,
+            secondary_category="research",
+            learning_mode="research",
+            topic=signals.topic or "Troubleshooting",
+        )
+
+    # 15. Social media (only when platform + title/content indicates feed browsing)
+    if signals.platform in {"social", "linkedin", "reddit"}:
+        if signals.platform == "reddit" and _any_cue(combined, _LEARNING_VIDEO_CUES):
+            return ActivityClassification(
+                category=ActivityCategory.RESEARCH,
+                confidence=0.74,
+                reason=f"Technical forum reading cues detected in {source_tag}.",
+                evidence=("platform:reddit", f"source:{source_tag}", "cues:technical"),
+                source=ClassificationSource.RULES,
+                learning_mode="research",
+                topic=signals.topic,
+            )
+        if signals.has_meaningful_title or signals.has_ocr:
+            return ActivityClassification(
+                category=ActivityCategory.SOCIAL_MEDIA,
+                confidence=0.78,
+                reason=f"Social media platform cues detected in {source_tag}.",
+                evidence=(f"platform:{signals.platform}", f"source:{source_tag}"),
+                source=ClassificationSource.RULES,
+            )
+        return None
+
+    # 16. Communication apps (require meaningful title or chat OCR)
+    if signals.app_role == "communication" and (signals.has_meaningful_title or signals.has_ocr):
+        return ActivityClassification(
+            category=ActivityCategory.COMMUNICATION,
+            confidence=0.78,
+            reason=f"Communication application context detected in {source_tag}.",
+            evidence=("role:communication", f"source:{source_tag}"),
+            source=ClassificationSource.RULES,
+        )
+
+    # 17. File manager / system administration
+    if signals.app_role in {"file_manager", "system"} and signals.has_meaningful_title:
+        return ActivityClassification(
+            category=ActivityCategory.ADMINISTRATION,
+            confidence=0.76,
+            reason="System or file management window detected.",
+            evidence=(f"role:{signals.app_role}", "source:window_title"),
+            source=ClassificationSource.RULES,
+        )
+
+    # 18. Wikipedia reading
+    if signals.platform == "wikipedia" and signals.has_meaningful_title:
+        return ActivityClassification(
+            category=ActivityCategory.READING,
+            confidence=0.78,
+            reason="Encyclopedia reading context detected in window title.",
+            evidence=("platform:wikipedia", "source:window_title"),
+            source=ClassificationSource.RULES,
+            learning_mode="research",
+            topic=signals.topic or "Reading",
+        )
+
+    # 19. General identifiable web browsing (below default 0.70 threshold so LLM can refine)
+    if signals.app_role == "browser" and signals.has_meaningful_title:
+        return ActivityClassification(
+            category=ActivityCategory.BROWSING,
+            confidence=0.62,
+            reason="Identifiable web page without strong topic cues; eligible for AI refinement.",
+            evidence=("role:browser", "source:window_title"),
+            source=ClassificationSource.RULES,
+            topic=signals.topic,
+        )
+
+    return None

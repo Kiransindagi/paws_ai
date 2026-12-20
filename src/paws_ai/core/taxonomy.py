@@ -2,7 +2,8 @@
 
 Defines canonical categories, productivity buckets, legacy/LLM alias mapping,
 normalization helpers, and human-readable display labels so monitoring,
-classification, analytics, summaries, and the dashboard agree on every label.
+classification, analytics, learning tracking, summaries, and the dashboard
+agree on every label.
 """
 
 from __future__ import annotations
@@ -12,23 +13,37 @@ from enum import StrEnum
 
 class ActivityCategory(StrEnum):
     CODING = "coding"
+    DEBUGGING = "debugging"
     LEARNING = "learning"
-    DATA_SCIENCE = "data_science"
     RESEARCH = "research"
-    JOB_SEARCH = "job_search"
+    READING = "reading"
+    WRITING = "writing"
+    DATA_ANALYSIS = "data_analysis"
+    DATA_SCIENCE = "data_science"  # Preserved for backward compatibility
+    JOB_SEARCH = "job_search"  # Preserved for backward compatibility
     COMMUNICATION = "communication"
-    ENTERTAINMENT = "entertainment"
     ADMINISTRATION = "administration"
-    OTHER = "other"
+    BROWSING = "browsing"
+    ENTERTAINMENT = "entertainment"
+    SOCIAL_MEDIA = "social_media"
+    DESIGN = "design"
+    MEETINGS = "meetings"
+    IDLE = "idle"
+    OTHER = "other"  # Preserved for backward compatibility
     UNKNOWN = "unknown"
 
 
 PRODUCTIVE_CATEGORIES: frozenset[ActivityCategory] = frozenset(
     {
         ActivityCategory.CODING,
+        ActivityCategory.DEBUGGING,
         ActivityCategory.LEARNING,
-        ActivityCategory.DATA_SCIENCE,
         ActivityCategory.RESEARCH,
+        ActivityCategory.READING,
+        ActivityCategory.WRITING,
+        ActivityCategory.DATA_ANALYSIS,
+        ActivityCategory.DATA_SCIENCE,
+        ActivityCategory.DESIGN,
         ActivityCategory.JOB_SEARCH,
     }
 )
@@ -36,6 +51,7 @@ PRODUCTIVE_CATEGORIES: frozenset[ActivityCategory] = frozenset(
 UNPRODUCTIVE_CATEGORIES: frozenset[ActivityCategory] = frozenset(
     {
         ActivityCategory.ENTERTAINMENT,
+        ActivityCategory.SOCIAL_MEDIA,
     }
 )
 
@@ -43,6 +59,9 @@ NEUTRAL_CATEGORIES: frozenset[ActivityCategory] = frozenset(
     {
         ActivityCategory.COMMUNICATION,
         ActivityCategory.ADMINISTRATION,
+        ActivityCategory.BROWSING,
+        ActivityCategory.MEETINGS,
+        ActivityCategory.IDLE,
         ActivityCategory.OTHER,
         ActivityCategory.UNKNOWN,
     }
@@ -56,47 +75,81 @@ CATEGORY_ALIASES: dict[str, ActivityCategory] = {
     "programming": ActivityCategory.CODING,
     "software_development": ActivityCategory.CODING,
     "development": ActivityCategory.CODING,
-    "debugging": ActivityCategory.CODING,
     "ide": ActivityCategory.CODING,
     "coding_and_development": ActivityCategory.CODING,
+    "terminal_development": ActivityCategory.CODING,
+    # Debugging
+    "debug": ActivityCategory.DEBUGGING,
+    "troubleshooting": ActivityCategory.DEBUGGING,
+    "testing": ActivityCategory.DEBUGGING,
+    "bug_fixing": ActivityCategory.DEBUGGING,
+    "error_investigation": ActivityCategory.DEBUGGING,
     # Learning
     "study": ActivityCategory.LEARNING,
     "studying": ActivityCategory.LEARNING,
     "tutorial": ActivityCategory.LEARNING,
     "education": ActivityCategory.LEARNING,
+    "educational_video": ActivityCategory.LEARNING,
     "course": ActivityCategory.LEARNING,
-    # Data science
-    "analysis": ActivityCategory.DATA_SCIENCE,
-    "analytics": ActivityCategory.DATA_SCIENCE,
-    "machine_learning": ActivityCategory.DATA_SCIENCE,
-    "ml": ActivityCategory.DATA_SCIENCE,
-    "jupyter": ActivityCategory.DATA_SCIENCE,
-    "notebook": ActivityCategory.DATA_SCIENCE,
+    "ai_assisted_learning": ActivityCategory.LEARNING,
     # Research
-    "writing": ActivityCategory.RESEARCH,
+    "paper": ActivityCategory.RESEARCH,
+    "academic_research": ActivityCategory.RESEARCH,
+    "technical_research": ActivityCategory.RESEARCH,
     "documentation": ActivityCategory.RESEARCH,
     "docs": ActivityCategory.RESEARCH,
-    "creative": ActivityCategory.RESEARCH,
-    "design": ActivityCategory.RESEARCH,
+    # Reading
+    "article": ActivityCategory.READING,
+    "book": ActivityCategory.READING,
+    "ebook": ActivityCategory.READING,
+    # Writing
+    "notes": ActivityCategory.WRITING,
+    "note_taking": ActivityCategory.WRITING,
+    "authoring": ActivityCategory.WRITING,
+    "creative_writing": ActivityCategory.WRITING,
+    "report": ActivityCategory.WRITING,
+    # Data analysis / legacy data_science
+    "analysis": ActivityCategory.DATA_ANALYSIS,
+    "analytics": ActivityCategory.DATA_ANALYSIS,
+    "data_analytics": ActivityCategory.DATA_ANALYSIS,
+    "spreadsheet_analysis": ActivityCategory.DATA_ANALYSIS,
+    "machine_learning": ActivityCategory.DATA_SCIENCE,
+    "ml": ActivityCategory.DATA_SCIENCE,
+    "jupyter": ActivityCategory.DATA_ANALYSIS,
+    "notebook": ActivityCategory.DATA_ANALYSIS,
+    # Design
+    "creative": ActivityCategory.DESIGN,
+    "ui_design": ActivityCategory.DESIGN,
+    "ux_design": ActivityCategory.DESIGN,
+    "graphic_design": ActivityCategory.DESIGN,
+    "prototyping": ActivityCategory.DESIGN,
     # Job search
     "job_application": ActivityCategory.JOB_SEARCH,
     "career": ActivityCategory.JOB_SEARCH,
     "recruiting": ActivityCategory.JOB_SEARCH,
     "resume": ActivityCategory.JOB_SEARCH,
+    # Meetings
+    "meeting": ActivityCategory.MEETINGS,
+    "video_call": ActivityCategory.MEETINGS,
+    "call": ActivityCategory.MEETINGS,
+    "standup": ActivityCategory.MEETINGS,
+    "huddle": ActivityCategory.MEETINGS,
     # Communication
     "chat": ActivityCategory.COMMUNICATION,
     "email": ActivityCategory.COMMUNICATION,
     "messaging": ActivityCategory.COMMUNICATION,
-    "meeting": ActivityCategory.COMMUNICATION,
-    "video_call": ActivityCategory.COMMUNICATION,
-    "social": ActivityCategory.COMMUNICATION,
+    # Social media
+    "social": ActivityCategory.SOCIAL_MEDIA,
+    "social_network": ActivityCategory.SOCIAL_MEDIA,
+    # Browsing
+    "web_browsing": ActivityCategory.BROWSING,
+    "web": ActivityCategory.BROWSING,
+    "surfing": ActivityCategory.BROWSING,
     # Entertainment
     "video": ActivityCategory.ENTERTAINMENT,
     "gaming": ActivityCategory.ENTERTAINMENT,
     "streaming": ActivityCategory.ENTERTAINMENT,
     "music": ActivityCategory.ENTERTAINMENT,
-    "browsing": ActivityCategory.ENTERTAINMENT,
-    "web_browsing": ActivityCategory.ENTERTAINMENT,
     "leisure": ActivityCategory.ENTERTAINMENT,
     # Administration
     "administrative": ActivityCategory.ADMINISTRATION,
@@ -105,8 +158,10 @@ CATEGORY_ALIASES: dict[str, ActivityCategory] = {
     "file_management": ActivityCategory.ADMINISTRATION,
     "settings": ActivityCategory.ADMINISTRATION,
     "system": ActivityCategory.ADMINISTRATION,
+    # Idle
+    "inactive": ActivityCategory.IDLE,
+    "away": ActivityCategory.IDLE,
     # Other
-    "reading": ActivityCategory.OTHER,
     "general": ActivityCategory.OTHER,
     "misc": ActivityCategory.OTHER,
     # Unknown
@@ -118,16 +173,27 @@ CATEGORY_ALIASES: dict[str, ActivityCategory] = {
 
 CATEGORY_LABELS: dict[str, str] = {
     ActivityCategory.CODING.value: "Coding",
+    ActivityCategory.DEBUGGING.value: "Debugging",
     ActivityCategory.LEARNING.value: "Learning",
-    ActivityCategory.DATA_SCIENCE.value: "Data Science",
     ActivityCategory.RESEARCH.value: "Research",
+    ActivityCategory.READING.value: "Reading",
+    ActivityCategory.WRITING.value: "Writing",
+    ActivityCategory.DATA_ANALYSIS.value: "Data Analysis",
+    ActivityCategory.DATA_SCIENCE.value: "Data Science",
     ActivityCategory.JOB_SEARCH.value: "Job Search",
     ActivityCategory.COMMUNICATION.value: "Communication",
-    ActivityCategory.ENTERTAINMENT.value: "Entertainment",
     ActivityCategory.ADMINISTRATION.value: "Administration",
+    ActivityCategory.BROWSING.value: "Browsing",
+    ActivityCategory.ENTERTAINMENT.value: "Entertainment",
+    ActivityCategory.SOCIAL_MEDIA.value: "Social Media",
+    ActivityCategory.DESIGN.value: "Design",
+    ActivityCategory.MEETINGS.value: "Meetings",
+    ActivityCategory.IDLE.value: "Idle",
     ActivityCategory.OTHER.value: "Other",
     ActivityCategory.UNKNOWN.value: "Unknown",
 }
+
+LEARNING_MODES: frozenset[str] = frozenset({"passive", "active", "applied", "research"})
 
 
 def _normalize_key(raw: str) -> str:

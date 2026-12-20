@@ -128,7 +128,20 @@ class DatabaseMigrationV2ToV3Tests(unittest.TestCase):
 
         conn = sqlite3.connect(self.db_path)
         try:
-            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 3)
+            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 4)
+            obs_cols = {
+                row[1]
+                for row in conn.execute("PRAGMA table_info(activity_observations)").fetchall()
+            }
+            for v4_col in (
+                "classification_source",
+                "classification_reason",
+                "classification_evidence",
+                "secondary_category",
+                "learning_mode",
+                "topic",
+            ):
+                self.assertIn(v4_col, obs_cols)
             indexes = {
                 row[0]
                 for row in conn.execute(
@@ -201,7 +214,7 @@ class DatabaseMigrationV2ToV3Tests(unittest.TestCase):
         store.initialize()
         conn = sqlite3.connect(self.db_path)
         try:
-            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 3)
+            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 4)
             self.assertEqual(
                 conn.execute("SELECT COUNT(*) FROM activity_observations").fetchone()[0], 1
             )

@@ -42,6 +42,12 @@ class ActivityObservation:
     is_idle: bool = False
     screen_changed: bool = False
     ocr_suppressed_sensitive: bool = False
+    classification_source: str = "rules"
+    classification_reason: str = ""
+    classification_evidence: tuple[str, ...] = ()
+    secondary_category: str = ""
+    learning_mode: str = ""
+    topic: str = ""
 
     def __post_init__(self) -> None:
         if self.observed_at.tzinfo is None or self.observed_at.utcoffset() is None:
